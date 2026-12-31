@@ -58,6 +58,10 @@ describe('delta', () => {
     expect(deltaFor(-322, down31)).toBe(-31);
   });
 
+  it('Saison décisive à 5 joueurs (cible 39) : +31, la plus haute Clôture, reste atteignable à mi-hauteur', () => {
+    expect(deltaFor(322, swipeParams(640, 0, 39))).toBe(31);
+  });
+
   it('changement de sens : chaque sens a son propre pas, mesuré depuis le départ', () => {
     const q = swipeParams(640, 20, 21); // haut : 1 pt (pas 18) ; bas : 20 pts (pas 15,4)
     expect(q.stepUp).toBe(18);

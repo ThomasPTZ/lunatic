@@ -1,179 +1,107 @@
 import { describe, expect, it } from 'vitest';
-import { canLeaveStage, cloture, clotureScope, isDecisive, isNegotiationOver, targetOf } from '../src/game/rules';
+import { cloture, isDecisive, targetOf, troupeSize, type Camp, type GameState, type Players } from '../src/game/rules';
 import { canUndo } from '../src/game/reducer';
 import { gameWith, run } from './helpers';
 
-describe('Clôture et cibles (critères d’acceptation)', () => {
-  it('1. 4 joueurs, Rouges 6, Bleus 11 : Clôture 10 (livret p. 12)', () => {
-    const g = gameWith(4, { rouges: 6, bleus: 11 });
-    expect(cloture(g.state)).toBe(10);
+const targets = (s: GameState) => [targetOf(s, 'rouges'), targetOf(s, 'bleus')];
+
+describe('Troupes, cibles et Clôture', () => {
+  it.each<[Players, number[], number[], number[]]>([
+    [4, [2, 2], [21, 21], [31, 31]],
+    [5, [3, 2], [27, 21], [39, 31]],
+    [6, [3, 3], [21, 21], [31, 31]],
+    [7, [4, 3], [25, 21], [37, 31]],
+  ])('%i joueurs, Rouges plus nombreux : effectifs %j, cibles %j, décisives %j', (p, sizes, normal, decisive) => {
+    const s = gameWith(p).state;
+    expect([troupeSize(s, 'rouges'), troupeSize(s, 'bleus')]).toEqual(sizes);
+    expect(targets(s)).toEqual(normal);
+    expect(targets(gameWith(p, {}, { rouges: 1 }).state)).toEqual(normal);
+    const d = gameWith(p, {}, { rouges: 1, bleus: 1 }).state;
+    expect(isDecisive(d)).toBe(true);
+    expect(targets(d)).toEqual(decisive);
+    expect(cloture(d)).toBe(31);
   });
 
-  it('2. 5 joueurs, Bleus 10, Rouges 8, Narcisse 5 : Clôture 6, puis 11 sans Narcisse ; +11 aux Rouges → 19 et Narcisse revient (livret p. 15)', () => {
-    let g = gameWith(5, { bleus: 10, rouges: 8, narcisse: 5 });
-    expect(cloture(g.state)).toBe(6);
-    expect(clotureScope(g.state)).toBe('tous les camps en scène');
-
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' });
-    expect(g.state.onStage.narcisse).toBe(false);
-    expect(cloture(g.state)).toBe(11);
-    expect(clotureScope(g.state)).toBe('sans Narcisse');
-
-    g = run(g, { type: 'adjust', camp: 'rouges', delta: 11 });
-    expect(g.state.scores.rouges).toBe(19);
-    expect(g.state.onStage.narcisse).toBe(true);
-    expect(g.state.pendingSeason).toBeNull();
+  it('la troupe la plus nombreuse peut être les Bleus', () => {
+    const s = gameWith(7, {}, {}, { large: 'bleus' }).state;
+    expect(targets(s)).toEqual([21, 25]);
+    expect(troupeSize(s, 'bleus')).toBe(4);
   });
 
-  it('3. 5 joueurs, Rouges 18, Bleus 8, Narcisse 5 : Clôture 3 ; sans les Rouges : 6', () => {
-    let g = gameWith(5, { rouges: 18, bleus: 8, narcisse: 5 });
-    expect(cloture(g.state)).toBe(3);
-    g = run(g, { type: 'toggleStage', camp: 'rouges' });
-    expect(cloture(g.state)).toBe(6);
-    expect(clotureScope(g.state)).toBe('sans les Rouges');
+  it('à 4 et 6 joueurs, le choix de la troupe est ignoré', () => {
+    expect(gameWith(6, {}, {}, { large: 'bleus' }).state.large).toBeNull();
   });
 
-  it('4. 7 joueurs, scores à 0 : Clôture 7 ; sans Narcisse : 21', () => {
-    let g = gameWith(7);
-    expect(targetOf(g.state, 'narcisse')).toBe(7);
-    expect(cloture(g.state)).toBe(7);
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' });
-    expect(cloture(g.state)).toBe(21);
+  it('Clôture : exemples du livret', () => {
+    expect(cloture(gameWith(4, { rouges: 6, bleus: 11 }).state)).toBe(10);
+    // 5 joueurs : 10 sur 27 contre 15 sur 21
+    expect(cloture(gameWith(5, { rouges: 10, bleus: 15 }).state)).toBe(6);
   });
 
-  it.each([4, 6] as const)('5. %i joueurs à 1-1 : cible 31, Clôture 31 à 0-0', (p) => {
-    const g = gameWith(p, {}, { rouges: 1, bleus: 1 });
-    expect(isDecisive(g.state)).toBe(true);
-    expect(targetOf(g.state, 'rouges')).toBe(31);
-    expect(targetOf(g.state, 'bleus')).toBe(31);
-    expect(cloture(g.state)).toBe(31);
-  });
-
-  it.each([4, 6] as const)('5 bis. %i joueurs à 1-0 : cible 21', (p) => {
-    const g = gameWith(p, {}, { rouges: 1 });
-    expect(isDecisive(g.state)).toBe(false);
-    expect(cloture(g.state)).toBe(21);
-  });
-
-  it('6. 5 et 7 joueurs à 1-1-1 : cibles inchangées', () => {
-    const g5 = gameWith(5, {}, { rouges: 1, bleus: 1, narcisse: 1 });
-    expect(isDecisive(g5.state)).toBe(false);
-    expect([targetOf(g5.state, 'rouges'), targetOf(g5.state, 'bleus'), targetOf(g5.state, 'narcisse')]).toEqual([21, 21, 11]);
-    const g7 = gameWith(7, {}, { rouges: 1, bleus: 1, narcisse: 1 });
-    expect([targetOf(g7.state, 'rouges'), targetOf(g7.state, 'bleus'), targetOf(g7.state, 'narcisse')]).toEqual([21, 21, 7]);
+  it('la Clôture peut venir de la troupe la plus nombreuse', () => {
+    expect(cloture(gameWith(5, { rouges: 24, bleus: 10 }).state)).toBe(3);
   });
 });
 
-describe('7. Bornes et camps en scène', () => {
-  it('les scores restent entre 0 et la cible', () => {
-    let g = gameWith(5, { rouges: 3, narcisse: 9 });
+describe('Scores', () => {
+  it('restent entre 0 et la cible', () => {
+    let g = gameWith(5, { rouges: 3, bleus: 9 });
     g = run(g, { type: 'adjust', camp: 'rouges', delta: -10 });
     expect(g.state.scores.rouges).toBe(0);
     g = run(g, { type: 'adjust', camp: 'rouges', delta: -1 });
     expect(g.history.length).toBe(1); // aucun changement : rien n'est ajouté à l'historique
-    g = run(g, { type: 'adjust', camp: 'narcisse', delta: 50 });
-    expect(g.state.scores.narcisse).toBe(11);
+    g = run(g, { type: 'adjust', camp: 'bleus', delta: 50 });
+    expect(g.state.scores.bleus).toBe(21);
   });
 
   it('la Clôture ne plafonne pas l’ajout de points', () => {
-    let g = gameWith(5, { rouges: 18, bleus: 2 });
+    let g = gameWith(4, { rouges: 18, bleus: 2 });
     expect(cloture(g.state)).toBe(3);
     g = run(g, { type: 'adjust', camp: 'bleus', delta: 10 });
     expect(g.state.scores.bleus).toBe(12);
   });
-
-  it('un retrait ne remet pas les camps en scène', () => {
-    let g = gameWith(5, { rouges: 10 });
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' }, { type: 'adjust', camp: 'rouges', delta: -2 });
-    expect(g.state.scores.rouges).toBe(8);
-    expect(g.state.onStage.narcisse).toBe(false);
-  });
-
-  it('un ajout remet tous les camps en scène', () => {
-    let g = gameWith(7);
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' }, { type: 'toggleStage', camp: 'bleus' });
-    expect(isNegotiationOver(g.state)).toBe(true);
-    g = run(g, { type: 'adjust', camp: 'rouges', delta: 1 });
-    expect(Object.values(g.state.onStage).every(Boolean)).toBe(true);
-  });
-
-  it('le dernier camp en scène ne peut pas sortir ; Négociation terminée', () => {
-    let g = gameWith(5);
-    g = run(g, { type: 'toggleStage', camp: 'rouges' }, { type: 'toggleStage', camp: 'bleus' });
-    expect(isNegotiationOver(g.state)).toBe(true);
-    expect(cloture(g.state)).toBeNull();
-    expect(canLeaveStage(g.state, 'narcisse')).toBe(false);
-    const before = g;
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' });
-    expect(g).toBe(before);
-    expect(g.state.onStage.narcisse).toBe(true);
-  });
-
-  it('« Quitte la scène » est une bascule : un second appui fait revenir le camp', () => {
-    let g = gameWith(5);
-    g = run(g, { type: 'toggleStage', camp: 'bleus' }, { type: 'toggleStage', camp: 'bleus' });
-    expect(g.state.onStage.bleus).toBe(true);
-  });
-
-  it('pas de sortie de scène à 4 ou 6 joueurs', () => {
-    const g = gameWith(4);
-    expect(run(g, { type: 'toggleStage', camp: 'rouges' })).toBe(g);
-  });
-
-  it('« Nouvelle Prépa » remet tous les camps en scène', () => {
-    let g = gameWith(5);
-    g = run(g, { type: 'toggleStage', camp: 'rouges' }, { type: 'newPrepa' });
-    expect(g.state.onStage.rouges).toBe(true);
-    expect(g.history.length).toBe(2);
-  });
 });
 
 describe('Saisons, Annuler, Corriger, victoire', () => {
-  it('atteindre la cible ouvre la confirmation ; Confirmer remet à 0 et en scène', () => {
-    let g = gameWith(5, { rouges: 20, bleus: 7, narcisse: 4 });
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' }, { type: 'adjust', camp: 'rouges', delta: 1 });
-    expect(g.state.pendingSeason).toBe('rouges');
-    // Pendant la confirmation, la saisie est bloquée.
-    expect(run(g, { type: 'adjust', camp: 'bleus', delta: 1 })).toBe(g);
+  it.each<[Players, Camp, number]>([
+    [5, 'rouges', 27],
+    [5, 'bleus', 21],
+    [7, 'rouges', 25],
+    [7, 'bleus', 21],
+  ])('%i joueurs : les %s gagnent la Saison à %i, pas avant', (p, camp, target) => {
+    let g = gameWith(p, { [camp]: target - 2 });
+    g = run(g, { type: 'adjust', camp, delta: 1 });
+    expect(g.state.pendingSeason).toBeNull();
+    g = run(g, { type: 'adjust', camp, delta: 1 });
+    expect(g.state.pendingSeason).toBe(camp);
+    expect(run(g, { type: 'adjust', camp: 'bleus', delta: -1 })).toBe(g); // saisie bloquée
     g = run(g, { type: 'confirmSeason' });
-    expect(g.state.seasons.rouges).toBe(1);
-    expect(g.state.scores).toEqual({ rouges: 0, bleus: 0, narcisse: 0 });
+    expect(g.state.seasons[camp]).toBe(1);
+    expect(g.state.scores).toEqual({ rouges: 0, bleus: 0 });
     expect(g.state.pendingSeason).toBeNull();
-    expect(Object.values(g.state.onStage).every(Boolean)).toBe(true);
   });
 
-  it('8. Annuler après une validation de Saison restaure scores, Saisons et cibles', () => {
-    let g = gameWith(4, { rouges: 20, bleus: 14 }, { rouges: 0, bleus: 1 });
+  it('Annuler après une validation de Saison restaure scores, Saisons et cibles', () => {
+    let g = gameWith(5, { rouges: 26, bleus: 14 }, { bleus: 1 });
     g = run(g, { type: 'adjust', camp: 'rouges', delta: 1 }, { type: 'confirmSeason' });
-    expect(isDecisive(g.state)).toBe(true);
-    expect(targetOf(g.state, 'rouges')).toBe(31);
+    expect(targets(g.state)).toEqual([39, 31]);
     g = run(g, { type: 'undo' });
     expect(g.state.pendingSeason).toBe('rouges');
-    expect(g.state.scores).toMatchObject({ rouges: 21, bleus: 14 });
-    expect(g.state.seasons).toMatchObject({ rouges: 0, bleus: 1 });
-    expect(targetOf(g.state, 'rouges')).toBe(21);
+    expect(g.state.scores).toEqual({ rouges: 27, bleus: 14 });
+    expect(g.state.seasons).toEqual({ rouges: 0, bleus: 1 });
+    expect(targets(g.state)).toEqual([27, 21]);
     g = run(g, { type: 'undo' });
-    expect(g.state.scores.rouges).toBe(20);
+    expect(g.state.scores.rouges).toBe(26);
     expect(g.state.pendingSeason).toBeNull();
   });
 
-  it('Annuler restaure aussi les camps en scène', () => {
-    let g = gameWith(5, { bleus: 3 });
-    g = run(g, { type: 'toggleStage', camp: 'narcisse' }, { type: 'adjust', camp: 'bleus', delta: 4 });
-    expect(g.state.onStage.narcisse).toBe(true);
-    g = run(g, { type: 'undo' });
-    expect(g.state.scores.bleus).toBe(3);
-    expect(g.state.onStage.narcisse).toBe(false);
-  });
-
-  it('9. Corriger annule le dernier ajout sans attribuer la Saison', () => {
-    let g = gameWith(7, { narcisse: 2 });
-    g = run(g, { type: 'adjust', camp: 'narcisse', delta: 9 });
-    expect(g.state.scores.narcisse).toBe(7);
-    expect(g.state.pendingSeason).toBe('narcisse');
+  it('Corriger annule le dernier ajout sans attribuer la Saison', () => {
+    let g = gameWith(7, { bleus: 12 });
+    g = run(g, { type: 'adjust', camp: 'bleus', delta: 9 });
+    expect(g.state.pendingSeason).toBe('bleus');
     g = run(g, { type: 'correct' });
-    expect(g.state.scores.narcisse).toBe(2);
-    expect(g.state.seasons.narcisse).toBe(0);
+    expect(g.state.scores.bleus).toBe(12);
+    expect(g.state.seasons.bleus).toBe(0);
     expect(g.state.pendingSeason).toBeNull();
   });
 
@@ -182,18 +110,15 @@ describe('Saisons, Annuler, Corriger, victoire', () => {
     expect(run(g, { type: 'correct' })).toBe(g);
   });
 
-  it('10. Deux Saisons gagnées déclenchent la victoire', () => {
-    let g = gameWith(6, { bleus: 30 }, { rouges: 1, bleus: 1 });
-    g = run(g, { type: 'adjust', camp: 'bleus', delta: 1 });
-    expect(g.state.pendingSeason).toBe('bleus');
-    g = run(g, { type: 'confirmSeason' });
-    expect(g.state.winner).toBe('bleus');
-    expect(g.state.seasons.bleus).toBe(2);
-    expect(run(g, { type: 'adjust', camp: 'rouges', delta: 1 })).toBe(g);
-    // « Annuler » depuis l'écran de victoire
+  it('deux Saisons gagnées déclenchent la victoire', () => {
+    let g = gameWith(7, { rouges: 36 }, { rouges: 1, bleus: 1 });
+    g = run(g, { type: 'adjust', camp: 'rouges', delta: 1 }, { type: 'confirmSeason' });
+    expect(g.state.winner).toBe('rouges');
+    expect(g.state.seasons.rouges).toBe(2);
+    expect(run(g, { type: 'adjust', camp: 'bleus', delta: 1 })).toBe(g);
     g = run(g, { type: 'undo' });
     expect(g.state.winner).toBeNull();
-    expect(g.state.pendingSeason).toBe('bleus');
+    expect(g.state.pendingSeason).toBe('rouges');
   });
 
   it('Annuler sans historique ne fait rien', () => {

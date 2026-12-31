@@ -3,12 +3,31 @@
 Webapp mobile (PWA) pour compter les dates d'une partie du **Lunatic**, de 4 à 7 joueurs.
 Un seul marqueur tient le téléphone, en portrait. Interface en français, sans compte ni serveur.
 
-- Une colonne par camp (Rouges, Bleus, et Narcisse à 5 ou 7 joueurs).
+- Toujours deux troupes, une colonne chacune : Rouges et Bleus. À 5 et 7 joueurs, on indique au
+  lancement laquelle compte un joueur de plus.
 - Saisie par **swipe vertical** (vers le haut : ajouter, vers le bas : retirer) ou par les boutons **+** / **−**.
-- **Clôture** affichée en permanence : minimum de `cible − score` sur les camps encore en scène.
-- « Quitte la scène » / « Revenir » et « Nouvelle Prépa » à 5 et 7 joueurs.
-- Saisons, Saison décisive à 31 (4 et 6 joueurs, à 1-1), victoire à 2 Saisons.
+- **Clôture** affichée en permanence : dates qui manquent à la troupe la plus proche de la victoire.
+- Saisons, Saison décisive à 1-1, victoire à 2 Saisons.
+- Extension **Événements**, facultative : une carte révélée à chaque Tour de Régisseur.
 - « Annuler » sur tout l'historique de la partie ; sauvegarde automatique ; utilisable hors ligne.
+
+| Joueurs | Troupes | Cible | Saison décisive |
+|---|---|---|---|
+| 4 | 2 contre 2 | 21 | 31 |
+| 5 | 3 contre 2 | 27 pour la troupe de 3, 21 pour l'autre | 39 et 31 |
+| 6 | 3 contre 3 | 21 | 31 |
+| 7 | 4 contre 3 | 25 pour la troupe de 4, 21 pour l'autre | 37 et 31 |
+
+### Extension Événements
+
+- **Soirée animée** : 25 événements et 12 cartes neutres. **Soirée tranquille** : 12 événements tirés
+  au hasard et 12 cartes neutres.
+- « Nouveau Tour » révèle la carte suivante. Elle reste affichée pendant tout le Tour ; un appui
+  l'agrandit. Quand la pioche est vide, la défausse est remélangée.
+- « Tomates bien mûres », « Soirée télévisée » et « Soirée mime » ajoutent un bouton par troupe pour
+  appliquer la perte ou le bonus. Un score ne descend pas sous 0 et un bonus s'arrête à 1 date du but.
+- « Annuler » remet la carte sur la pioche : le même événement ressortira.
+- Les textes sont dans `src/game/events.ts`, avec les numéros du document de l'extension.
 
 ## Prérequis
 
@@ -34,7 +53,7 @@ npm test                 # tests unitaires (Vitest) : règles, historique, sauve
 ```
 
 Vérification de l'interface dans Chromium (tactile simulé et souris, 360 × 640 et 390 × 844,
-2 et 3 colonnes, hors ligne), avec captures d'écran :
+paysage, événements, hors ligne), avec captures d'écran :
 
 ```sh
 npm run build
@@ -142,6 +161,7 @@ en cours est sauvegardée et reprise après le rechargement.
 ```
 src/
   game/rules.ts      configuration par nombre de joueurs, cibles, Saison décisive, Clôture (pur)
+  game/events.ts     cartes Événement, pioche et défausse (pur)
   game/reducer.ts    état + action → nouvel état ; historique, Annuler, Corriger (pur)
   game/storage.ts    sauvegarde localStorage versionnée et validée (try/catch)
   ui/swipeMath.ts    calcul pur du delta d'un swipe
@@ -166,13 +186,15 @@ Constantes dans `src/ui/swipeMath.ts` :
 
 `pas = clamp((0,5 × hauteur du viewport − 12) / amplitude, 10, 18)`, calculé au début du geste,
 séparément pour chaque sens (amplitude = `cible − score` vers le haut, `score` vers le bas).
+En Saison décisive à 5 et 7 joueurs (cibles 39 et 37), un seul geste ne couvre pas toute l'amplitude
+sur un petit écran, mais +31, la plus haute Clôture possible, reste atteignable.
 Le delta est mesuré depuis le point de départ et n'est appliqué qu'au relâchement.
 
 ### Choix et écarts notés
 
-- Couleurs des camps : les cartes joueur du livret (p. 7) sont rouges, bleues et blanche (Narcisse).
-  Les filets dorés sont décoratifs et ne désignent aucun camp.
-- Test 2 (exemple p. 15) : couleurs du livret, Bleus 10, Rouges 8, Narcisse 5.
+- Les filets dorés sont décoratifs et ne désignent aucune troupe.
+- Sauvegardes de l'ancienne version : une partie à 4 ou 6 joueurs est reprise ; une partie à 5 ou
+  7 joueurs, jouée avec Narcisse, ne l'est pas.
 - `npm audit` signale 4 vulnérabilités modérées dans `glob`/`minimatch`, utilisés par
   `workbox-build` **au moment du build uniquement** (rien n'est livré dans le site). La correction
   proposée rétrograde `vite-plugin-pwa` (changement cassant) : non appliquée.

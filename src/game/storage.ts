@@ -1,9 +1,10 @@
 // Sauvegarde versionnée dans localStorage, validée au chargement.
-import { ALL_CAMPS, PLAYER_COUNTS, SEASONS_TO_WIN, campsFor, targetOf, type Camp, type GameState } from './rules';
+import { CAMPS, PLAYER_COUNTS, SEASONS_TO_WIN, isUneven, targetOf, type Camp, type GameState } from './rules';
+import { isValidEvents } from './events';
 import { HISTORY_LIMIT, type Game } from './reducer';
 
 export const STORAGE_KEY = 'lunatic.compteur';
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 export type Screen = 'launch' | 'game';
 
@@ -18,34 +19,55 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 function isCampRecord<T>(v: unknown, check: (x: unknown) => x is T): v is Record<Camp, T> {
-  return isObject(v) && ALL_CAMPS.every((c) => check(v[c]));
+  return isObject(v) && CAMPS.every((c) => check(v[c]));
 }
 
 const isInt = (x: unknown): x is number => Number.isInteger(x);
-const isBool = (x: unknown): x is boolean => typeof x === 'boolean';
 
 /** Vérifie la forme et la cohérence d'un état de partie. */
 export function isValidState(v: unknown): v is GameState {
   if (!isObject(v)) return false;
   if (!PLAYER_COUNTS.includes(v.players as never)) return false;
   const s = v as unknown as GameState;
-  const expected = campsFor(s.players);
-  if (!Array.isArray(s.camps) || s.camps.length !== expected.length || s.camps.some((c, i) => c !== expected[i])) return false;
-  if (!isCampRecord(s.scores, isInt) || !isCampRecord(s.seasons, isInt) || !isCampRecord(s.onStage, isBool)) return false;
-  for (const c of s.camps) {
+  if (isUneven(s.players) ? !CAMPS.includes(s.large as Camp) : s.large !== null) return false;
+  if (!isCampRecord(s.scores, isInt) || !isCampRecord(s.seasons, isInt)) return false;
+  for (const c of CAMPS) {
     if (s.seasons[c] < 0 || s.seasons[c] > SEASONS_TO_WIN) return false;
     if (s.scores[c] < 0 || s.scores[c] > targetOf(s, c)) return false;
   }
-  if (!s.camps.some((c) => s.onStage[c])) return false;
   if (s.pendingSeason !== null) {
-    if (!s.camps.includes(s.pendingSeason) || s.scores[s.pendingSeason] !== targetOf(s, s.pendingSeason)) return false;
+    if (!CAMPS.includes(s.pendingSeason) || s.scores[s.pendingSeason] !== targetOf(s, s.pendingSeason)) return false;
   }
   if (s.winner !== null) {
-    if (!s.camps.includes(s.winner) || s.seasons[s.winner] !== SEASONS_TO_WIN) return false;
-  } else if (s.camps.some((c) => s.seasons[c] >= SEASONS_TO_WIN)) {
+    if (!CAMPS.includes(s.winner) || s.seasons[s.winner] !== SEASONS_TO_WIN) return false;
+  } else if (CAMPS.some((c) => s.seasons[c] >= SEASONS_TO_WIN)) {
     return false;
   }
-  return true;
+  return s.events === null || isValidEvents(s.events);
+}
+
+/**
+ * État de la version 1 (camps, onStage, Narcisse) → version 2.
+ * Les parties à 5 et 7 joueurs se jouaient avec Narcisse : elles n'ont pas d'équivalent.
+ */
+function migrateStateV1(v: unknown): unknown {
+  if (!isObject(v) || !isObject(v.scores) || !isObject(v.seasons)) return null;
+  if (v.players !== 4 && v.players !== 6) return null;
+  return {
+    players: v.players,
+    large: null,
+    scores: { rouges: v.scores.rouges, bleus: v.scores.bleus },
+    seasons: { rouges: v.seasons.rouges, bleus: v.seasons.bleus },
+    pendingSeason: v.pendingSeason,
+    winner: v.winner,
+    events: null,
+  };
+}
+
+function migrateV1(data: Record<string, unknown>): Record<string, unknown> {
+  const game = isObject(data.game) ? data.game : {};
+  const history = Array.isArray(game.history) ? game.history.map(migrateStateV1) : [];
+  return { ...data, version: STORAGE_VERSION, game: { state: migrateStateV1(game.state), history } };
 }
 
 /** Analyse une sauvegarde brute. Renvoie null si elle est absente ou invalide. */
@@ -57,6 +79,7 @@ export function parseSaved(raw: string | null): Saved | null {
   } catch {
     return null;
   }
+  if (isObject(data) && data.version === 1) data = migrateV1(data);
   if (!isObject(data) || data.version !== STORAGE_VERSION) return null;
   const game = data.game;
   if (!isObject(game) || !isValidState(game.state)) return null;

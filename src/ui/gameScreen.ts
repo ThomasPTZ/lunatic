@@ -1,24 +1,27 @@
-// Écran de partie : bandeau Clôture, colonnes des camps, barre d'actions.
+// Écran de partie : bandeau Clôture, événement du Tour, colonnes des troupes, barre d'actions.
 import {
+  CAMPS,
   CAMP_NAMES,
   SEASONS_TO_WIN,
-  canLeaveStage,
-  capitalize,
   cloture,
-  clotureScope,
-  hasNarcisse,
   isDecisive,
   remainingOf,
   targetOf,
+  troupeSize,
   type Camp,
 } from '../game/rules';
-import { canUndo, type Action, type Game } from '../game/reducer';
+import { NEUTRAL_EFFECT, eventCard } from '../game/events';
+import { canUndo, isLocked, scoreAfterEvent, type Action, type Game } from '../game/reducer';
 import { h, setText } from './dom';
 import { attachSwipe } from './swipe';
 
 export interface GameScreenCallbacks {
   dispatch(action: Action): void;
   openMenu(): void;
+  /** Nouveau Tour : révèle une carte Événement et l'affiche en grand. */
+  newTour(): void;
+  /** Affiche en grand la carte du Tour en cours. */
+  openEvent(): void;
 }
 
 export interface GameScreen {
@@ -26,14 +29,8 @@ export interface GameScreen {
   update(game: Game): void;
 }
 
-/** « aux Rouges », « à Narcisse » */
-export function toCamp(c: Camp): string {
-  return c === 'narcisse' ? 'à Narcisse' : `aux ${CAMP_NAMES[c].name}`;
-}
-
 interface ColumnRefs {
   col: HTMLElement;
-  status: HTMLElement;
   pips: HTMLElement[];
   seasons: HTMLElement;
   score: HTMLElement;
@@ -41,26 +38,37 @@ interface ColumnRefs {
   remaining: HTMLElement;
   plus: HTMLButtonElement;
   minus: HTMLButtonElement;
-  stage: HTMLButtonElement | null;
 }
+
+const signed = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n)}`;
 
 export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameScreen {
   let game = initial;
-  const { camps, players } = game.state;
-  const withStage = hasNarcisse(players);
+  const withEvents = game.state.events !== null;
 
   // --- Bandeau Clôture ---
-  const bannerLabel = h('span', { class: 'banner-label' }, 'Clôture');
   const bannerValue = h('span', { class: 'banner-value' });
-  const bannerScope = h('div', { class: 'banner-scope' });
-  const decisive = h('div', { class: 'banner-decisive' }, 'Saison décisive : 31 dates');
+  const decisive = h('div', { class: 'banner-decisive' });
   const banner = h(
     'header',
     { class: 'banner', 'aria-live': 'polite' },
-    h('div', { class: 'banner-main' }, bannerLabel, bannerValue),
-    bannerScope,
+    h('div', { class: 'banner-main' }, h('span', { class: 'banner-label' }, 'Clôture'), bannerValue),
     decisive,
   );
+
+  // --- Événement du Tour ---
+  const eventTitle = h('span', { class: 'event-title' });
+  const eventEffect = h('span', { class: 'event-effect' });
+  const eventBtn = h('button', { class: 'btn-event', type: 'button' }, eventTitle, eventEffect);
+  eventBtn.addEventListener('click', () => (game.state.events?.current == null ? cb.newTour() : cb.openEvent()));
+  const adjustButtons = new Map<Camp, HTMLButtonElement>();
+  for (const camp of CAMPS) {
+    const b = h('button', { class: `btn-event-adjust camp-${camp}`, type: 'button' }, h('span', { class: 'event-who' }), h('span'));
+    b.addEventListener('click', () => cb.dispatch({ type: 'eventAdjust', camp }));
+    adjustButtons.set(camp, b);
+  }
+  const adjustRow = h('div', { class: 'event-adjust' }, ...adjustButtons.values());
+  const eventStrip = h('section', { class: 'event-strip', 'aria-label': 'Événement du Tour', hidden: !withEvents }, eventBtn, adjustRow);
 
   // --- Aperçu du swipe ---
   const previewCamp = h('div', { class: 'preview-camp' });
@@ -69,42 +77,34 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
 
   // --- Colonnes ---
   const refs = new Map<Camp, ColumnRefs>();
-  const columns = h('main', { class: 'columns', style: `--n:${camps.length}` });
+  const columns = h('main', { class: 'columns' });
 
-  for (const camp of camps) {
+  for (const camp of CAMPS) {
     const name = CAMP_NAMES[camp].name;
-    const status = h('div', { class: 'col-status' });
     const pips = Array.from({ length: SEASONS_TO_WIN }, () => h('span', { class: 'pip' }));
     const seasons = h('div', { class: 'col-seasons', role: 'img' }, ...pips);
-    const plus = h('button', { class: 'btn-score btn-plus', type: 'button', 'aria-label': `Ajouter une date ${toCamp(camp)}` }, '+');
-    const minus = h('button', { class: 'btn-score btn-minus', type: 'button', 'aria-label': `Retirer une date ${toCamp(camp)}` }, '−');
+    const plus = h('button', { class: 'btn-score btn-plus', type: 'button', 'aria-label': `Ajouter une date aux ${name}` }, '+');
+    const minus = h('button', { class: 'btn-score btn-minus', type: 'button', 'aria-label': `Retirer une date aux ${name}` }, '−');
     const score = h('div', { class: 'col-score' });
     const target = h('div', { class: 'col-target' });
     const remaining = h('div', { class: 'col-remaining' });
-    const stage = withStage ? h('button', { class: 'btn-stage', type: 'button' }) : null;
 
     const col = h(
       'section',
       { class: `col camp-${camp}`, 'aria-label': name },
       h('h2', { class: 'col-name' }, name),
-      status,
+      h('div', { class: 'col-size' }, `${troupeSize(game.state, camp)} joueurs`),
       seasons,
       plus,
       h('div', { class: 'col-figures' }, score, target, remaining),
       minus,
-      ...(stage ? [stage] : []),
     );
 
     plus.addEventListener('click', () => cb.dispatch({ type: 'adjust', camp, delta: 1 }));
     minus.addEventListener('click', () => cb.dispatch({ type: 'adjust', camp, delta: -1 }));
-    stage?.addEventListener('click', () => cb.dispatch({ type: 'toggleStage', camp }));
 
     attachSwipe(col, {
-      bounds: () => {
-        const s = game.state;
-        if (s.pendingSeason || s.winner) return null;
-        return { score: s.scores[camp], target: targetOf(s, camp) };
-      },
+      bounds: () => (isLocked(game.state) ? null : { score: game.state.scores[camp], target: targetOf(game.state, camp) }),
       onPreview: (delta, y) => showPreview(camp, delta, y),
       onCommit: (delta) => {
         hidePreview();
@@ -113,13 +113,12 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
       onCancel: hidePreview,
     });
 
-    refs.set(camp, { col, status, pips, seasons, score, target, remaining, plus, minus, stage });
+    refs.set(camp, { col, pips, seasons, score, target, remaining, plus, minus });
     columns.append(col);
   }
 
   function showPreview(camp: Camp, delta: number, clientY: number) {
-    const s = game.state;
-    const from = s.scores[camp];
+    const from = game.state.scores[camp];
     preview.hidden = false;
     preview.className = `swipe-preview camp-${camp} ${clientY > window.innerHeight / 2 ? 'at-top' : 'at-bottom'}`;
     setText(previewCamp, CAMP_NAMES[camp].name);
@@ -127,7 +126,7 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
       setText(previewValue, `0 → ${from}`);
       preview.classList.add('is-zero');
     } else {
-      setText(previewValue, `${delta > 0 ? '+' : '−'}${Math.abs(delta)} → ${from + delta}`);
+      setText(previewValue, `${signed(delta)} → ${from + delta}`);
     }
     refs.get(camp)?.col.classList.add('is-swiping');
   }
@@ -139,42 +138,51 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
 
   // --- Barre d'actions ---
   const undoBtn = h('button', { class: 'btn-action', type: 'button' }, 'Annuler');
-  const prepaBtn = withStage
-    ? h('button', { class: 'btn-action', type: 'button', 'aria-label': 'Nouvelle Prépa : tous les camps reviennent en scène' }, 'Nouvelle Prépa')
+  const tourBtn = withEvents
+    ? h('button', { class: 'btn-action', type: 'button', 'aria-label': 'Nouveau Tour : révéler une carte Événement' }, 'Nouveau Tour')
     : null;
   const menuBtn = h('button', { class: 'btn-action', type: 'button', 'aria-haspopup': 'dialog' }, 'Menu');
   undoBtn.addEventListener('click', () => cb.dispatch({ type: 'undo' }));
-  prepaBtn?.addEventListener('click', () => cb.dispatch({ type: 'newPrepa' }));
+  tourBtn?.addEventListener('click', () => cb.newTour());
   menuBtn.addEventListener('click', () => cb.openMenu());
-  const actions = h('nav', { class: 'actions', 'aria-label': 'Actions' }, undoBtn, ...(prepaBtn ? [prepaBtn] : []), menuBtn);
+  const actions = h('nav', { class: 'actions', 'aria-label': 'Actions' }, undoBtn, ...(tourBtn ? [tourBtn] : []), menuBtn);
 
-  const el = h('div', { class: `screen game cols-${camps.length}` }, banner, columns, actions, preview);
+  const el = h('div', { class: 'screen game' }, banner, eventStrip, columns, actions, preview);
+
+  function updateEvent() {
+    const s = game.state;
+    if (s.events === null) return;
+    const card = s.events.current === null ? null : eventCard(s.events.current);
+    setText(eventTitle, card ? card.title : 'Premier Tour');
+    setText(eventEffect, card ? (card.effect ?? NEUTRAL_EFFECT) : 'Touchez ici pour révéler le premier événement.');
+    eventBtn.classList.toggle('is-neutral', card?.category === 'neutre');
+    const adjust = card?.adjust;
+    adjustRow.hidden = !adjust;
+    if (!adjust) return;
+    for (const [camp, b] of adjustButtons) {
+      const { name } = CAMP_NAMES[camp];
+      setText(b.children[0], adjust.who);
+      setText(b.children[1], `${name} ${signed(adjust.delta)}`);
+      b.setAttribute('aria-label', `${adjust.who} : ${name} ${signed(adjust.delta)}`);
+      b.disabled = isLocked(s) || scoreAfterEvent(s, camp) === s.scores[camp];
+    }
+  }
 
   function update(next: Game) {
     game = next;
     const s = game.state;
-    const c = cloture(s);
-    if (c === null) {
-      banner.classList.add('is-over');
-      setText(bannerLabel, 'Négociation terminée');
-      setText(bannerValue, '');
-    } else {
-      banner.classList.remove('is-over');
-      setText(bannerLabel, 'Clôture');
-      setText(bannerValue, String(c));
-    }
-    setText(bannerScope, withStage ? clotureScope(s) : '');
-    bannerScope.hidden = !withStage;
+    setText(bannerValue, String(cloture(s)));
     decisive.hidden = !isDecisive(s);
+    const [a, b] = CAMPS.map((c) => targetOf(s, c));
+    setText(
+      decisive,
+      a === b ? `Saison décisive : ${a} dates` : `Saison décisive : ${CAMPS.map((c) => `${CAMP_NAMES[c].name} ${targetOf(s, c)}`).join(', ')}`,
+    );
+    updateEvent();
 
     for (const [camp, r] of refs) {
       const score = s.scores[camp];
       const target = targetOf(s, camp);
-      const off = !s.onStage[camp];
-      const name = CAMP_NAMES[camp];
-      r.col.classList.toggle('is-off', off);
-      r.col.setAttribute('aria-label', off ? `${name.name}, hors scène` : name.name);
-      setText(r.status, off ? 'Hors scène' : '');
       setText(r.score, String(score));
       r.score.setAttribute('aria-label', `${score} dates`);
       setText(r.target, `sur ${target}`);
@@ -183,20 +191,8 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
       r.remaining.setAttribute('aria-label', `${rem} date${rem > 1 ? 's' : ''} restante${rem > 1 ? 's' : ''}`);
       r.pips.forEach((p, i) => p.classList.toggle('is-won', i < s.seasons[camp]));
       r.seasons.setAttribute('aria-label', `Saisons gagnées : ${s.seasons[camp]} sur ${SEASONS_TO_WIN}`);
-      const locked = s.pendingSeason !== null || s.winner !== null;
-      r.plus.disabled = locked || score >= target;
-      r.minus.disabled = locked || score <= 0;
-      if (r.stage) {
-        setText(r.stage, off ? 'Revenir' : 'Quitte la scène');
-        r.stage.setAttribute('aria-pressed', String(off));
-        const plural = camp !== 'narcisse';
-        const who = capitalize(name.withArticle);
-        r.stage.setAttribute(
-          'aria-label',
-          off ? `${who} ${plural ? 'reviennent' : 'revient'} en scène` : `${who} ${plural ? 'quittent' : 'quitte'} la scène`,
-        );
-        r.stage.disabled = locked || (!off && !canLeaveStage(s, camp));
-      }
+      r.plus.disabled = isLocked(s) || score >= target;
+      r.minus.disabled = isLocked(s) || score <= 0;
     }
     undoBtn.disabled = !canUndo(game);
   }
