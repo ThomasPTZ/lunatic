@@ -1,20 +1,13 @@
 // Transitions pures : état + action → nouvel état, avec historique pour « Annuler ».
-import {
-  ALL_CAMPS,
-  SEASONS_TO_WIN,
-  campsFor,
-  canLeaveStage,
-  hasNarcisse,
-  targetOf,
-  type Camp,
-  type GameState,
-  type Players,
-} from './rules';
+import { SEASONS_TO_WIN, isUneven, targetOf, type Camp, type GameState, type Players } from './rules';
+import { drawEvent, eventCard, newEvents, type EventsMode } from './events';
 
 export type Action =
   | { type: 'adjust'; camp: Camp; delta: number }
-  | { type: 'toggleStage'; camp: Camp }
-  | { type: 'newPrepa' }
+  /** Nouveau Tour de Régisseur : révèle la carte Événement suivante. */
+  | { type: 'drawEvent' }
+  /** Représentations offertes ou perdues par l'événement du Tour. */
+  | { type: 'eventAdjust'; camp: Camp }
   | { type: 'confirmSeason' }
   | { type: 'correct' }
   | { type: 'undo' };
@@ -25,34 +18,44 @@ export interface Game {
   history: GameState[];
 }
 
-export const HISTORY_LIMIT = 2000;
-
-function record<T>(value: T): Record<Camp, T> {
-  return { rouges: value, bleus: value, narcisse: value };
+export interface GameOptions {
+  /** Troupe la plus nombreuse ; ignorée à 4 et 6 joueurs. */
+  large: Camp;
+  events: EventsMode | null;
 }
 
-export function initialState(players: Players): GameState {
+export const DEFAULT_OPTIONS: GameOptions = { large: 'rouges', events: null };
+export const HISTORY_LIMIT = 2000;
+
+export function newGame(players: Players, options: GameOptions = DEFAULT_OPTIONS, seed = 0): Game {
   return {
-    players,
-    camps: campsFor(players),
-    scores: record(0),
-    seasons: record(0),
-    onStage: record(true),
-    pendingSeason: null,
-    winner: null,
+    state: {
+      players,
+      large: isUneven(players) ? options.large : null,
+      scores: { rouges: 0, bleus: 0 },
+      seasons: { rouges: 0, bleus: 0 },
+      pendingSeason: null,
+      winner: null,
+      events: options.events ? newEvents(options.events, seed) : null,
+    },
+    history: [],
   };
 }
 
-export function newGame(players: Players): Game {
-  return { state: initialState(players), history: [] };
-}
-
-function allOnStage(): Record<Camp, boolean> {
-  return record(true);
-}
-
-function isLocked(state: GameState): boolean {
+export function isLocked(state: GameState): boolean {
   return state.pendingSeason !== null || state.winner !== null;
+}
+
+/**
+ * Score d'une troupe après le bonus ou la perte de l'événement en cours.
+ * Jamais sous 0 ; un bonus s'arrête à 1 date du but et ne fait donc pas gagner la Saison.
+ */
+export function scoreAfterEvent(state: GameState, camp: Camp): number {
+  const before = state.scores[camp];
+  const current = state.events?.current ?? null;
+  const delta = current === null ? 0 : (eventCard(current).adjust?.delta ?? 0);
+  if (delta > 0) return Math.max(before, Math.min(targetOf(state, camp) - 1, before + delta));
+  return Math.max(0, before + delta);
 }
 
 /** Applique une action « de jeu ». Renvoie le même objet si l'action ne change rien. */
@@ -60,37 +63,27 @@ export function applyAction(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'adjust': {
       const { camp } = action;
-      if (isLocked(state) || !state.camps.includes(camp) || !Number.isInteger(action.delta)) return state;
+      if (isLocked(state) || !Number.isInteger(action.delta)) return state;
       const target = targetOf(state, camp);
       const before = state.scores[camp];
       const after = Math.min(target, Math.max(0, before + action.delta));
       if (after === before) return state;
-      const scores = { ...state.scores, [camp]: after };
-      if (after < before) {
-        // Un retrait est une correction : il ne change rien aux camps en scène.
-        return { ...state, scores };
-      }
-      // Un ajout validé termine la Négociation : tous les camps reviennent en scène.
       return {
         ...state,
-        scores,
-        onStage: allOnStage(),
+        scores: { ...state.scores, [camp]: after },
         pendingSeason: after === target ? camp : null,
       };
     }
-    case 'toggleStage': {
-      const { camp } = action;
-      if (isLocked(state) || !hasNarcisse(state.players) || !state.camps.includes(camp)) return state;
-      if (state.onStage[camp]) {
-        if (!canLeaveStage(state, camp)) return state;
-        return { ...state, onStage: { ...state.onStage, [camp]: false } };
-      }
-      return { ...state, onStage: { ...state.onStage, [camp]: true } };
+    case 'drawEvent': {
+      if (isLocked(state) || state.events === null) return state;
+      return { ...state, events: drawEvent(state.events) };
     }
-    case 'newPrepa': {
+    case 'eventAdjust': {
+      const { camp } = action;
       if (isLocked(state)) return state;
-      if (ALL_CAMPS.every((c) => state.onStage[c])) return state;
-      return { ...state, onStage: allOnStage() };
+      const after = scoreAfterEvent(state, camp);
+      if (after === state.scores[camp]) return state;
+      return { ...state, scores: { ...state.scores, [camp]: after } };
     }
     case 'confirmSeason': {
       const camp = state.pendingSeason;
@@ -99,8 +92,7 @@ export function applyAction(state: GameState, action: Action): GameState {
       return {
         ...state,
         seasons,
-        scores: record(0),
-        onStage: allOnStage(),
+        scores: { rouges: 0, bleus: 0 },
         pendingSeason: null,
         winner: seasons[camp] >= SEASONS_TO_WIN ? camp : null,
       };

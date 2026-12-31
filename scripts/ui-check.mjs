@@ -37,8 +37,41 @@ async function open(viewport, { touch = true } = {}) {
   return { context, page, cdp, errors };
 }
 
-async function startGame(page, players) {
+/** events : 'Sans événement', 'Soirée tranquille' ou 'Soirée animée'. */
+async function startGame(page, players, { events = 'Sans événement', large = 'Rouges' } = {}) {
   await page.getByRole('button', { name: new RegExp(`^Nouvelle partie à ${players} joueurs`) }).click();
+  if (players % 2) await page.getByRole('radio', { name: new RegExp(`^Les ${large}`) }).check();
+  await page.getByRole('radio', { name: new RegExp(`^${events}`) }).check();
+  await page.getByRole('button', { name: 'Commencer' }).click();
+  await page.waitForSelector('.screen.game');
+}
+
+/** Sauvegarde fabriquée : partie en cours avec scores, Saisons et carte du Tour imposés. */
+async function loadState(page, { players = 4, scores = {}, seasons = {}, event = null }) {
+  const saved = {
+    version: 2,
+    screen: 'game',
+    game: {
+      state: {
+        players,
+        large: players % 2 ? 'rouges' : null,
+        scores: { rouges: 0, bleus: 0, ...scores },
+        seasons: { rouges: 0, bleus: 0, ...seasons },
+        pendingSeason: null,
+        winner: null,
+        events: event && {
+          mode: 'animee',
+          draw: Array.from({ length: 37 }, (_, i) => i + 1).filter((id) => id !== event),
+          discard: [],
+          current: event,
+          seed: 1,
+        },
+      },
+      history: [],
+    },
+  };
+  await page.evaluate((s) => localStorage.setItem('lunatic.compteur', JSON.stringify(s)), saved);
+  await page.reload();
   await page.waitForSelector('.screen.game');
 }
 
@@ -89,20 +122,20 @@ async function checkLayout(page, label) {
       }
     }
     // Texte coupé dans son conteneur (scrollWidth > clientWidth)
-    const clipped = [...document.querySelectorAll('.col-name, .col-score, .btn-stage, .btn-action, .banner-scope, .col-status')]
+    const clipped = [...document.querySelectorAll('.col-name, .col-score, .col-size, .btn-action, .btn-event-adjust, .event-title')]
       // Hauteur ignorée pour les scores : les glyphes de Lilita One débordent légèrement de leur boîte.
       .filter((e) => e.scrollWidth > e.clientWidth + 1 || (!e.classList.contains('col-score') && e.scrollHeight > e.clientHeight + 1))
       .map((e) => `${e.className}: « ${e.textContent} »`);
-    const small = [...document.querySelectorAll('.btn-score, .btn-stage, .btn-action')]
+    const small = [...document.querySelectorAll('.btn-score, .btn-action, .btn-event, .btn-event-adjust')]
       .map((e) => ({ c: e.className, b: e.getBoundingClientRect() }))
-      .filter(({ b }) => b.width < 48 || b.height < 48)
+      .filter(({ b }) => b.width > 0 && (b.width < 48 || b.height < 48))
       .map(({ c, b }) => `${c} ${Math.round(b.width)}×${Math.round(b.height)}`);
     const scroll = document.scrollingElement.scrollHeight > H || document.scrollingElement.scrollWidth > W;
     // Chevauchements : chiffres / boutons d'une même colonne (glyphes réels, via Range)
     const overlaps = [];
     const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
     for (const col of document.querySelectorAll('.col')) {
-      const parts = [...col.querySelectorAll('.col-score, .col-target, .col-remaining, .col-name, .col-seasons, .col-status')]
+      const parts = [...col.querySelectorAll('.col-score, .col-target, .col-remaining, .col-name, .col-seasons, .col-size')]
         .filter((e) => e.textContent || e.classList.contains('col-seasons'))
         .map((e) => { const r = document.createRange(); r.selectNodeContents(e); return { n: e.className, b: e.classList.contains('col-seasons') ? e.getBoundingClientRect() : r.getBoundingClientRect() }; });
       const buttons = [...col.querySelectorAll('button')].map((e) => ({ n: e.className, b: e.getBoundingClientRect() }));
@@ -133,36 +166,40 @@ const LAYOUT_VIEWPORTS = [
 ];
 
 // ---------- 1. Mise en page : 4 à 7 joueurs, deux tailles ----------
-for (const vp of LAYOUT_VIEWPORTS) {
+const layoutChecks = LAYOUT_VIEWPORTS.map((vp) => async () => {
   const tag = `${vp.width}x${vp.height}`;
   const { page, context } = await open(vp);
   await page.screenshot({ path: `${OUT}/${tag}-lancement.png` });
   for (const p of [4, 5, 6, 7]) {
     await page.evaluate(() => localStorage.clear());
     await page.goto(URL);
-    await startGame(page, p);
-    // Quelques scores à deux chiffres pour le pire cas de largeur
-    for (const camp of ['rouges', 'bleus']) for (let i = 0; i < 18; i++) await page.locator(`.col.camp-${camp} .btn-plus`).click();
+    await page.getByRole('button', { name: new RegExp(`^Nouvelle partie à ${p} joueurs`) }).click();
+    const start = await page.getByRole('button', { name: 'Commencer' }).boundingBox();
+    check(`${tag} réglages ${p} joueurs : « Commencer » visible sans défilement`, start.y + start.height <= vp.height, `bas à ${Math.round(start.y + start.height)}`);
+    if (p >= 6) await page.screenshot({ path: `${OUT}/${tag}-reglages-${p}j.png` });
+    await loadState(page, { players: p, scores: { rouges: 18, bleus: 18 } });
     await checkLayout(page, `${tag} ${p} joueurs`);
     await page.screenshot({ path: `${OUT}/${tag}-${p}j.png` });
-    if (p === 5 || p === 7) {
-      await page.locator('.col.camp-narcisse .btn-stage').click();
-      await checkLayout(page, `${tag} ${p} joueurs, Narcisse hors scène`);
-      await page.screenshot({ path: `${OUT}/${tag}-${p}j-narcisse-hors-scene.png` });
-      await page.locator('.col.camp-rouges .btn-stage').click();
-      await checkLayout(page, `${tag} ${p} joueurs, Négociation terminée`);
-      await page.screenshot({ path: `${OUT}/${tag}-${p}j-negociation-terminee.png` });
-    }
   }
+  // Pire cas : Saison décisive, événement avec boutons, puis carte au texte le plus long
+  await loadState(page, { players: 5, scores: { rouges: 28, bleus: 18 }, seasons: { rouges: 1, bleus: 1 }, event: 25 });
+  await checkLayout(page, `${tag} Saison décisive et Soirée mime`);
+  await page.screenshot({ path: `${OUT}/${tag}-5j-decisive-evenement.png` });
+  await loadState(page, { players: 5, scores: { rouges: 28, bleus: 18 }, seasons: { rouges: 1, bleus: 1 }, event: 9 });
+  await checkLayout(page, `${tag} Saison décisive et Festival du navet`);
+  await page.locator('.btn-event').click();
+  const ok = await page.getByRole('button', { name: 'Compris' }).boundingBox();
+  check(`${tag} carte Événement : « Compris » à l’écran`, ok.y + ok.height <= vp.height, `bas à ${Math.round(ok.y + ok.height)}`);
+  await page.screenshot({ path: `${OUT}/${tag}-carte-evenement.png` });
   await context.close();
-}
+});
 
-// ---------- 2. Swipe tactile (360 × 640, 5 joueurs) ----------
-{
+// ---------- 2. Swipe tactile (360 × 640, 4 joueurs) ----------
+const swipeChecks = async () => {
   const { page, cdp, context, errors } = await open(VIEWPORTS[0]);
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL);
-  await startGame(page, 5);
+  await startGame(page, 4);
   const c = await figuresCenter(page, 'rouges');
 
   // Pas à 640 px, Rouges 0/21 : (320 − 12) / 21 ≈ 14,67 px. +7 → 12 + 7 × 14,67 ≈ 114,7 px
@@ -218,7 +255,7 @@ for (const vp of LAYOUT_VIEWPORTS) {
   // Amplitude maximale 21, depuis un départ raisonnable (bas de colonne)
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL);
-  await startGame(page, 5);
+  await startGame(page, 4);
   const col = await page.locator('.col.camp-bleus').boundingBox();
   const startY = col.y + col.height * 0.7;
   await touchDrag(cdp, col.x + col.width / 2, startY, startY - 323, { steps: 30, end: 'hold' });
@@ -237,74 +274,56 @@ for (const vp of LAYOUT_VIEWPORTS) {
   check('Corriger : annule l’ajout, pas de Saison', (await score(page, 'bleus')) === 0 && (await page.locator('.col.camp-bleus .pip.is-won').count()) === 0);
   check('aucune erreur JavaScript (swipe)', errors.length === 0, errors.join(' | '));
   await context.close();
-}
+};
 
-// ---------- 3. Camps en scène, Annuler (5 joueurs, boutons) ----------
-{
-  const { page, context } = await open(VIEWPORTS[1]);
+// ---------- 3. Événements ----------
+const eventsChecks = async () => {
+  const { page, context, errors } = await open(VIEWPORTS[1]);
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL);
-  await startGame(page, 5);
-  const plus = (camp, n) => Promise.all([]).then(async () => { for (let i = 0; i < n; i++) await page.locator(`.col.camp-${camp} .btn-plus`).click(); });
-  await plus('bleus', 10);
-  await plus('rouges', 8);
-  await plus('narcisse', 5);
-  check('5 j. Bleus 10, Rouges 8, Narcisse 5 : Clôture 6', (await page.locator('.banner-value').innerText()) === '6');
-  await page.locator('.col.camp-narcisse .btn-stage').click();
-  check('Narcisse sort : Clôture 11, « sans Narcisse »', (await page.locator('.banner-value').innerText()) === '11' && (await banner(page)).includes('sans Narcisse'));
-  check('Narcisse sort : mention « Hors scène » et bouton « Revenir »',
-    (await page.locator('.col.camp-narcisse .col-status').innerText()).toLowerCase() === 'hors scène' &&
-    (await page.locator('.col.camp-narcisse .btn-stage').innerText()) === 'Revenir');
-  check('hors scène : boutons de score actifs', await page.locator('.col.camp-narcisse .btn-plus').isEnabled());
-  // Retrait : ne remet pas en scène
-  await page.locator('.col.camp-rouges .btn-minus').click();
-  check('retrait : Narcisse reste hors scène', await page.locator('.col.camp-narcisse.is-off').count() === 1);
-  await page.locator('.col.camp-rouges .btn-plus').click();
-  check('ajout : Narcisse revient en scène', await page.locator('.col.camp-narcisse.is-off').count() === 0);
-  // Dernier camp en scène
-  await page.locator('.col.camp-narcisse .btn-stage').click();
-  await page.locator('.col.camp-rouges .btn-stage').click();
-  check('dernier camp : « Négociation terminée »', (await banner(page)).includes('Négociation terminée'));
-  check('dernier camp : ne peut pas sortir', await page.locator('.col.camp-bleus .btn-stage').isDisabled());
-  await page.getByRole('button', { name: /^Nouvelle Prépa/ }).click();
-  check('Nouvelle Prépa : tous en scène', await page.locator('.col.is-off').count() === 0);
+  await startGame(page, 7, { events: 'Soirée animée', large: 'Bleus' });
+  check('7 j., Bleus à 4 : cibles 21 et 25', (await page.locator('.col-target').allInnerTexts()).join() === 'sur 21,sur 25');
+  const title = page.locator('.btn-event .event-title');
+  check('événements : invite avant le premier Tour', (await title.innerText()) === 'Premier Tour');
+  await page.getByRole('button', { name: /^Nouveau Tour/ }).click();
+  const first = await page.locator('.modal-title').innerText();
+  await page.getByRole('button', { name: 'Compris' }).click();
+  check('Nouveau Tour : la carte révélée reste affichée', (await title.innerText()) === first && (await page.locator('.modal').count()) === 0);
+  await page.reload();
+  await page.waitForSelector('.screen.game');
+  check('rafraîchissement : même événement', (await title.innerText()) === first);
   await page.getByRole('button', { name: 'Annuler' }).click();
-  check('Annuler : restaure les camps hors scène', await page.locator('.col.is-off').count() === 2);
+  check('Annuler : la carte retourne sur la pioche', (await title.innerText()) === 'Premier Tour');
+  await page.locator('.btn-event').click();
+  check('le même événement ressort', (await page.locator('.modal-title').innerText()) === first);
+  await page.keyboard.press('Escape');
+  check('Échap ferme la carte', (await page.locator('.modal').count()) === 0);
+
+  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 24 });
+  await page.getByRole('button', { name: /Rouges \+2/ }).click();
+  check('Soirée télévisée : bonus arrêté à 1 date du but', (await score(page, 'rouges')) === 20 && (await page.locator('.modal').count()) === 0);
+  check('Soirée télévisée : bonus désactivé à 1 date du but', await page.getByRole('button', { name: /Rouges \+2/ }).isDisabled());
+  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 23 });
+  await page.getByRole('button', { name: /Bleus −2/ }).click();
+  check('Tomates : perte arrêtée à 0', (await score(page, 'bleus')) === 0);
   // Zoom : double appui rapide sur « + »
   const vv0 = await page.evaluate(() => visualViewport.scale);
   await page.locator('.col.camp-bleus .btn-plus').tap();
   await page.locator('.col.camp-bleus .btn-plus').tap();
-  const vv1 = await page.evaluate(() => visualViewport.scale);
-  check('appuis rapides : pas de zoom', vv0 === vv1);
+  check('appuis rapides : pas de zoom', vv0 === (await page.evaluate(() => visualViewport.scale)));
+  check('aucune erreur JavaScript (événements)', errors.length === 0, errors.join(' | '));
   await context.close();
-}
+};
 
-// ---------- 4. Saison décisive, 31 au swipe, victoire (4 joueurs) ----------
-{
+// ---------- 4. Saison décisive, 31 au swipe, victoire ----------
+const decisiveChecks = async () => {
   const { page, cdp, context } = await open(VIEWPORTS[0]);
-  const state = (scores, seasons) => ({
-    version: 1,
-    screen: 'game',
-    game: {
-      state: {
-        players: 4,
-        camps: ['rouges', 'bleus'],
-        scores: { rouges: 0, bleus: 0, narcisse: 0, ...scores },
-        seasons: { rouges: 0, bleus: 0, narcisse: 0, ...seasons },
-        onStage: { rouges: true, bleus: true, narcisse: true },
-        pendingSeason: null,
-        winner: null,
-      },
-      history: [],
-    },
-  });
-  await page.evaluate((s) => localStorage.setItem('lunatic.compteur', JSON.stringify(s)), state({}, { rouges: 1, bleus: 1 }));
-  await page.reload();
-  await page.waitForSelector('.screen.game');
+  await loadState(page, { players: 5, seasons: { rouges: 1, bleus: 1 } });
+  check('5 j. à 1-1 : cibles 39 et 31, Clôture 31',
+    (await banner(page)).includes('Saison décisive : Rouges 39, Bleus 31') && (await page.locator('.banner-value').innerText()) === '31');
+  await loadState(page, { seasons: { rouges: 1, bleus: 1 } });
   check('4 j. à 1-1 : « Saison décisive : 31 dates » et Clôture 31',
     (await banner(page)).includes('Saison décisive : 31 dates') && (await page.locator('.banner-value').innerText()) === '31');
-  await checkLayout(page, '360x640 Saison décisive');
-  await page.screenshot({ path: `${OUT}/360x640-saison-decisive.png` });
   const col = await page.locator('.col.camp-rouges').boundingBox();
   const y0 = col.y + col.height * 0.75;
   await touchDrag(cdp, col.x + col.width / 2, y0, y0 - 325, { steps: 30, end: 'hold' });
@@ -313,8 +332,7 @@ for (const vp of LAYOUT_VIEWPORTS) {
   check('swipe : +31 atteint vers 322 px (pas plancher 10)', t === '+31 → 31', `${t}, départ y=${Math.round(y0)}`);
   await touch(cdp, 'touchCancel', []);
 
-  await page.evaluate((s) => localStorage.setItem('lunatic.compteur', JSON.stringify(s)), state({ rouges: 30 }, { rouges: 1, bleus: 1 }));
-  await page.reload();
+  await loadState(page, { scores: { rouges: 30 }, seasons: { rouges: 1, bleus: 1 } });
   await page.locator('.col.camp-rouges .btn-plus').click();
   await page.getByRole('button', { name: 'Confirmer' }).click();
   check('victoire : écran affiché', await page.getByText('Les Rouges remportent la partie !').isVisible());
@@ -322,27 +340,27 @@ for (const vp of LAYOUT_VIEWPORTS) {
   await page.getByRole('button', { name: /Annuler la dernière Saison/ }).click();
   check('victoire → Annuler : retour à la confirmation', await page.getByText('Saison remportée par les Rouges ?').isVisible());
   await context.close();
-}
+};
 
 // ---------- 5. Souris (ordinateur) ----------
-{
+const mouseChecks = async () => {
   const { page, context, errors } = await open(VIEWPORTS[1], { touch: false });
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL);
   await startGame(page, 7);
-  const c = await figuresCenter(page, 'narcisse');
-  // Narcisse 0/7 : pas 18 px. +5 → 12 + 5 × 18 = 102 px
+  const c = await figuresCenter(page, 'bleus');
+  // Bleus 0/21 : pas 18 px. +5 → 12 + 5 × 18 = 102 px
   await page.mouse.move(c.x, c.y);
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(c.x, c.y - (105 * i) / 10);
   await settle(page);
   check('souris : aperçu « +5 → 5 »', (await page.locator('.swipe-preview .preview-value').innerText()) === '+5 → 5');
   await page.mouse.up();
-  check('souris : +5 appliqué', (await score(page, 'narcisse')) === 5);
-  await page.locator('.col.camp-narcisse .btn-minus').click();
-  check('souris : bouton −', (await score(page, 'narcisse')) === 4);
+  check('souris : +5 appliqué', (await score(page, 'bleus')) === 5);
+  await page.locator('.col.camp-bleus .btn-minus').click();
+  check('souris : bouton −', (await score(page, 'bleus')) === 4);
   await page.mouse.click(c.x, c.y);
-  check('souris : un clic sur la colonne ne fait rien', (await score(page, 'narcisse')) === 4);
+  check('souris : un clic sur la colonne ne fait rien', (await score(page, 'bleus')) === 4);
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Nouvelle partie…' }).click();
   check('Menu : confirmation de nouvelle partie', await page.getByText('Abandonner la partie en cours ?').isVisible());
@@ -352,10 +370,10 @@ for (const vp of LAYOUT_VIEWPORTS) {
   await page.screenshot({ path: `${OUT}/390x844-lancement-reprendre.png` });
   check('aucune erreur JavaScript (souris)', errors.length === 0, errors.join(' | '));
   await context.close();
-}
+};
 
 // ---------- 6. Hors ligne (service worker, localhost = contexte sécurisé) ----------
-{
+const offlineChecks = async () => {
   const context = await browser.newContext({ viewport: VIEWPORTS[0], hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await page.goto(URL);
@@ -366,11 +384,19 @@ for (const vp of LAYOUT_VIEWPORTS) {
   await page.reload();
   await startGame(page, 5);
   const fontsOk = await page.evaluate(() => document.fonts.check('1em "Lilita One"') && document.fonts.check('600 1em Lexend'));
-  check('hors ligne : l’application se charge et démarre une partie', await page.locator('.col.camp-narcisse').isVisible());
+  check('hors ligne : l’application se charge et démarre une partie', await page.locator('.col.camp-bleus').isVisible());
   check('hors ligne : polices embarquées disponibles', fontsOk);
   await page.screenshot({ path: `${OUT}/hors-ligne-5j.png` });
   await context.close();
-}
+};
+
+// Chaque groupe a son propre contexte : ils s'exécutent en parallèle, 4 à la fois.
+const queue = [...layoutChecks, swipeChecks, eventsChecks, decisiveChecks, mouseChecks, offlineChecks];
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    for (let run = queue.shift(); run; run = queue.shift()) await run();
+  }),
+);
 
 await browser.close();
 console.log(`\n${passed} vérifications réussies, ${failures.length} échec(s).`);

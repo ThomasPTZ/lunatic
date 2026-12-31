@@ -4,9 +4,20 @@ import '@fontsource/lexend/600.css';
 import './styles.css';
 
 import { registerSW } from 'virtual:pwa-register';
-import { CAMP_NAMES, COMPOSITION, PLAYER_COUNTS, capitalize, type Players } from './game/rules';
-import { dispatch, newGame, type Action, type Game } from './game/reducer';
-import { loadSaved, save, type Screen } from './game/storage';
+import {
+  BASE_TARGETS,
+  CAMPS,
+  CAMP_NAMES,
+  COMPOSITION,
+  LARGE_TARGETS,
+  PLAYER_COUNTS,
+  capitalize,
+  isUneven,
+  type Players,
+} from './game/rules';
+import { ACTIVE_COUNT, CATEGORY_NAMES, NEUTRAL_EFFECT, eventCard, type EventsMode } from './game/events';
+import { DEFAULT_OPTIONS, dispatch, newGame, type Action, type Game, type GameOptions } from './game/reducer';
+import { STORAGE_VERSION, loadSaved, save, type Screen } from './game/storage';
 import { h } from './ui/dom';
 import { createGameScreen, type GameScreen } from './ui/gameScreen';
 import { isSwipeActive } from './ui/swipe';
@@ -20,11 +31,15 @@ let screen: Screen = saved && game ? saved.screen : 'launch';
 let gameScreen: GameScreen | null = null;
 let modal: HTMLElement | null = null;
 let menuOpen = false;
+let eventOpen = false;
+/** Nombre de joueurs choisi, pendant le réglage d'une nouvelle partie. */
+let setupPlayers: Players | null = null;
+let setupOptions: GameOptions = { ...DEFAULT_OPTIONS };
 let updateAvailable = false;
 let applyUpdate: (() => void) | null = null;
 
 function persist() {
-  if (game) save({ version: 1, screen, game });
+  if (game) save({ version: STORAGE_VERSION, screen, game });
 }
 
 function act(action: Action) {
@@ -39,7 +54,7 @@ function act(action: Action) {
 // ---------- Écran de lancement ----------
 
 function seasonsSummary(g: Game): string {
-  return g.state.camps.map((c) => `${CAMP_NAMES[c].name} ${g.state.seasons[c]}`).join(' · ');
+  return CAMPS.map((c) => `${CAMP_NAMES[c].name} ${g.state.seasons[c]}`).join(' · ');
 }
 
 function renderLaunch(): HTMLElement {
@@ -57,11 +72,11 @@ function renderLaunch(): HTMLElement {
   for (const p of PLAYER_COUNTS) {
     const b = h(
       'button',
-      { class: 'btn-launch', type: 'button', 'aria-label': `Nouvelle partie à ${p} joueurs : ${COMPOSITION[p]}` },
+      { class: 'btn-launch', type: 'button', 'aria-label': `Nouvelle partie à ${p} joueurs, ${COMPOSITION[p]}` },
       h('span', { class: 'launch-big' }, `${p} joueurs`),
       h('span', { class: 'launch-small' }, COMPOSITION[p]),
     );
-    b.addEventListener('click', () => startGame(p));
+    b.addEventListener('click', () => openSetup(p));
     list.append(b);
   }
   return h(
@@ -79,15 +94,88 @@ function renderLaunch(): HTMLElement {
   );
 }
 
-function startGame(players: Players) {
-  game = newGame(players);
-  go('game');
+// ---------- Réglages d'une nouvelle partie ----------
+
+function openSetup(players: Players) {
+  setupPlayers = players;
+  refresh();
+}
+
+/** Groupe de choix exclusifs (boutons radio natifs). */
+function choices<T>(legend: string, name: string, options: { value: T; label: string; detail: string }[], selected: T, onPick: (v: T) => void) {
+  return h(
+    'fieldset',
+    { class: 'setup-group' },
+    h('legend', {}, legend),
+    ...options.map((o) => {
+      const input = h('input', { type: 'radio', name, checked: o.value === selected });
+      input.addEventListener('change', () => onPick(o.value));
+      return h(
+        'label',
+        { class: 'setup-choice' },
+        input,
+        h('span', { class: 'setup-label' }, o.label, h('span', { class: 'launch-small' }, o.detail)),
+      );
+    }),
+  );
+}
+
+function renderSetup(players: Players): HTMLElement {
+  const groups: HTMLElement[] = [];
+  if (isUneven(players)) {
+    const size = Math.ceil(players / 2);
+    const detail = `${LARGE_TARGETS[players].normal} dates à atteindre, contre ${BASE_TARGETS.normal}`;
+    groups.push(
+      choices(
+        `Quelle troupe compte ${size} joueurs ?`,
+        'large',
+        CAMPS.map((c) => ({ value: c, label: `Les ${CAMP_NAMES[c].name}`, detail })),
+        setupOptions.large,
+        (large) => (setupOptions = { ...setupOptions, large }),
+      ),
+    );
+  }
+  groups.push(
+    choices<EventsMode | null>(
+      'Extension Événements',
+      'events',
+      [
+        { value: null, label: 'Sans événement', detail: 'Le jeu de base' },
+        { value: 'tranquille', label: 'Soirée tranquille', detail: `${ACTIVE_COUNT.tranquille} événements et 12 cartes neutres` },
+        { value: 'animee', label: 'Soirée animée', detail: `${ACTIVE_COUNT.animee} événements et 12 cartes neutres` },
+      ],
+      setupOptions.events,
+      (events) => (setupOptions = { ...setupOptions, events }),
+    ),
+  );
+  const back = button('Retour', 'is-secondary', () => {
+    setupPlayers = null;
+    refresh();
+  });
+  const start = button('Commencer', 'is-primary', () => {
+    game = newGame(players, setupOptions, Math.floor(Math.random() * 2 ** 32));
+    go('game');
+  });
+  return h(
+    'div',
+    { class: 'screen launch setup' },
+    h(
+      'header',
+      { class: 'launch-head' },
+      h('h1', { class: 'setup-title' }, `${players} joueurs`),
+      h('div', { class: 'launch-small' }, COMPOSITION[players]),
+    ),
+    h('div', { class: 'setup-groups' }, ...groups),
+    h('div', { class: 'modal-buttons' }, back, start),
+  );
 }
 
 function go(next: Screen) {
   screen = next;
   gameScreen = null;
   menuOpen = false;
+  eventOpen = false;
+  setupPlayers = null;
   persist();
   refresh();
 }
@@ -154,10 +242,40 @@ function menuDialog(confirming: boolean): HTMLElement {
 }
 let modalConfirm = false;
 
+function eventDialog(id: number): HTMLElement {
+  const card = eventCard(id);
+  return dialog(
+    `Événement : ${card.title}`,
+    h('div', { class: 'event-tag' }, `${CATEGORY_NAMES[card.category]} · n° ${card.id}`),
+    h('p', { class: 'modal-title' }, card.title),
+    h('p', { class: 'event-quote' }, card.quote),
+    h('p', { class: 'event-full' }, card.effect ?? NEUTRAL_EFFECT),
+    ...(card.adjust && card.adjust.delta > 0
+      ? [h('p', { class: 'modal-text' }, 'Ajoutez d’abord les dates remportées, puis le bonus : il ne fait jamais gagner une Saison.')]
+      : []),
+    h('div', { class: 'modal-buttons' }, button('Compris', 'is-primary', closeEvent)),
+  );
+}
+
+function newTour() {
+  eventOpen = true;
+  act({ type: 'drawEvent' });
+}
+
+function openEvent() {
+  eventOpen = true;
+  refresh();
+}
+
+function closeEvent() {
+  eventOpen = false;
+  refresh();
+}
+
 function victoryScreen(g: Game): HTMLElement {
   const w = g.state.winner!;
   const who = capitalize(CAMP_NAMES[w].withArticle);
-  const text = `${who} ${w === 'narcisse' ? 'remporte' : 'remportent'} la partie !`;
+  const text = `${who} remportent la partie !`;
   return h(
     'div',
     { class: `modal victory camp-${w}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': text },
@@ -189,7 +307,7 @@ function updateBanner(): HTMLElement | string {
 function refresh() {
   if (screen === 'game' && game) {
     if (!gameScreen) {
-      gameScreen = createGameScreen(game, { dispatch: act, openMenu });
+      gameScreen = createGameScreen(game, { dispatch: act, openMenu, newTour, openEvent });
       app.replaceChildren(gameScreen.el);
     } else {
       gameScreen.update(game);
@@ -199,7 +317,7 @@ function refresh() {
   } else {
     gameScreen = null;
     setKeepAwake(false);
-    app.replaceChildren(renderLaunch());
+    app.replaceChildren(setupPlayers === null ? renderLaunch() : renderSetup(setupPlayers));
     modal = null;
   }
 }
@@ -222,6 +340,10 @@ function renderModal() {
   } else if (s.pendingSeason) {
     key = `season-${game.history.length}`;
     next = () => seasonDialog(game!);
+  } else if (eventOpen && s.events?.current != null) {
+    const id = s.events.current;
+    key = `event-${game.history.length}`;
+    next = () => eventDialog(id);
   } else if (menuOpen) {
     key = `menu-${modalConfirm}-${updateAvailable}`;
     next = () => menuDialog(modalConfirm);
@@ -240,8 +362,9 @@ function renderModal() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && menuOpen && game && !game.state.pendingSeason && !game.state.winner) {
+  if (e.key === 'Escape' && (menuOpen || eventOpen) && game && !game.state.pendingSeason && !game.state.winner) {
     menuOpen = false;
+    eventOpen = false;
     refresh();
   }
 });

@@ -17,14 +17,6 @@
   --bleus: #2a5bd7;
   --bleus-light: #a9c3ff;
   --bleus-tint: #0f1730;
-  --narcisse: #ffffff;
-  --narcisse-ink: #140a0c;
-  --narcisse-tint: #26201f;
-
-  --off-bg-1: #1b1516;
-  --off-bg-2: #262022;
-  --off-line: #8a7f80;
-  --off-band: #4a4245;
 
   --font-title: 'Lilita One', system-ui, sans-serif;
   --font-body: 'Lexend', system-ui, sans-serif;
@@ -196,11 +188,86 @@ button:focus-visible {
   background: transparent;
 }
 
+/* ================= Réglages ================= */
+
+.setup-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+
+.setup-groups {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+
+.setup-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.setup-group legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.setup-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 14px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.setup-choice:has(:checked) {
+  border-color: var(--cream);
+}
+
+.setup-choice:has(:focus-visible) {
+  outline: 3px solid var(--cream);
+  outline-offset: 2px;
+}
+
+.setup-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--cream);
+}
+
+.setup-label {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.setup-label .launch-small {
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
 /* ================= Partie ================= */
 
 .game {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
 }
 
@@ -235,25 +302,6 @@ button:focus-visible {
   min-width: 1.2em;
 }
 
-.banner.is-over .banner-label {
-  font-family: var(--font-title);
-  font-size: 1.7rem;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  line-height: 1.2;
-  padding: 6px 0 4px;
-}
-
-.banner.is-over .banner-value {
-  display: none;
-}
-
-.banner-scope {
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.2;
-}
-
 .banner-decisive {
   display: inline-block;
   margin-top: 4px;
@@ -265,9 +313,76 @@ button:focus-visible {
   font-size: 0.85rem;
 }
 
+.event-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 6px 0;
+}
+
+.btn-event {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 12px 7px;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: left;
+}
+
+.btn-event.is-neutral {
+  border-color: var(--line);
+}
+
+.event-title {
+  font-family: var(--font-title);
+  font-size: 1.15rem;
+  line-height: 1.15;
+}
+
+.event-effect {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.event-adjust {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-event-adjust {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.event-who {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+
+.btn-event-adjust.camp-rouges { background: var(--rouges); }
+.btn-event-adjust.camp-bleus { background: var(--bleus); }
+
 .columns {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
   min-height: 0;
@@ -310,13 +425,6 @@ button:focus-visible {
   --tint: var(--bleus-tint);
 }
 
-.col.camp-narcisse {
-  --c: var(--narcisse);
-  --c-ink: var(--narcisse-ink);
-  --c-light: var(--narcisse);
-  --tint: var(--narcisse-tint);
-}
-
 .col.is-swiping {
   box-shadow: 0 0 0 3px var(--c-light);
 }
@@ -334,8 +442,9 @@ button:focus-visible {
   letter-spacing: 0.02em;
 }
 
-.col-status {
-  min-height: 1.5rem;
+.col-size {
+  color: var(--muted);
+  font-size: 0.85rem;
   text-align: center;
 }
 
@@ -400,53 +509,6 @@ button:focus-visible {
   font-size: 0.9rem;
 }
 
-.btn-stage {
-  min-height: 48px;
-  padding: 4px;
-  border: 2px solid var(--cream);
-  border-radius: 12px;
-  background: transparent;
-  font-weight: 600;
-  font-size: 0.85rem;
-  line-height: 1.15;
-}
-
-/* --- Hors scène : grisé, rayé, et surtout écrit --- */
-
-.col.is-off {
-  border-style: dashed;
-  border-color: var(--off-line);
-  background: repeating-linear-gradient(135deg, var(--off-bg-1) 0 10px, var(--off-bg-2) 10px 20px);
-}
-
-.col.is-off .col-name {
-  background: var(--off-band);
-  color: var(--cream);
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
-}
-
-.col.is-off .col-status {
-  margin: 0 -2px;
-  padding: 3px 2px;
-  border-radius: 8px;
-  background: var(--cream);
-  color: var(--bg);
-  font-weight: 600;
-  font-size: 0.85rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.col.is-off .col-score {
-  color: #a89c94;
-}
-
-.col.is-off .btn-stage {
-  background: var(--cream);
-  color: var(--bg);
-}
-
 /* --- Barre d'actions --- */
 
 .actions {
@@ -496,7 +558,6 @@ button:focus-visible {
 
 .swipe-preview.camp-rouges { --c: var(--rouges); }
 .swipe-preview.camp-bleus { --c: var(--bleus); }
-.swipe-preview.camp-narcisse { --c: var(--narcisse); }
 
 .preview-camp {
   font-weight: 600;
@@ -533,6 +594,8 @@ button:focus-visible {
 .victory-card {
   width: 100%;
   max-width: 420px;
+  max-height: 100%;
+  overflow-y: auto;
   padding: 20px 18px 18px;
   border: 1px solid var(--gold);
   border-radius: 18px;
@@ -550,6 +613,27 @@ button:focus-visible {
 .modal-text {
   margin: 0 0 16px;
   color: var(--muted);
+}
+
+/* --- Carte Événement --- */
+
+.event-tag {
+  margin-bottom: 8px;
+  color: #f1d9a6;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.event-quote {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.event-full {
+  margin: 0 0 18px;
+  font-size: 1.15rem;
+  line-height: 1.4;
 }
 
 .modal-buttons {
@@ -586,7 +670,6 @@ button:focus-visible {
 
 .camp-text-rouges { color: var(--rouges-light); }
 .camp-text-bleus { color: var(--bleus-light); }
-.camp-text-narcisse { color: var(--narcisse); }
 
 .victory {
   background:
@@ -600,7 +683,6 @@ button:focus-visible {
 
 .victory.camp-rouges .victory-card { border-color: var(--rouges); }
 .victory.camp-bleus .victory-card { border-color: var(--bleus); }
-.victory.camp-narcisse .victory-card { border-color: var(--narcisse); }
 
 .victory-tag {
   color: #f1d9a6;
@@ -627,7 +709,6 @@ button:focus-visible {
 @media (max-height: 700px) {
   .banner-value { font-size: 2.4rem; }
   .btn-score { min-height: 50px; font-size: 2rem; }
-  .btn-stage { min-height: 48px; font-size: 0.8rem; }
   .col-name { font-size: 1.2rem; }
   .launch { gap: 8px; }
   .btn-launch { min-height: 58px; padding: 8px 16px; }
@@ -650,13 +731,47 @@ button:focus-visible {
     font-size: 2.1rem;
   }
 
-  .banner.is-over .banner-label {
-    font-size: 1.4rem;
-    padding: 2px 0;
-  }
-
   .banner-decisive {
     margin-top: 0;
+  }
+
+  /* L'effet tient sur une ligne ; les boutons de l'événement passent à droite. */
+  .event-strip {
+    flex-direction: row;
+    padding: 4px 8px 0;
+  }
+
+  .btn-event {
+    flex: 1;
+    min-height: 48px;
+    padding: 3px 12px;
+  }
+
+  .event-title {
+    font-size: 1rem;
+  }
+
+  .event-effect {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .btn-event-adjust {
+    padding: 0 14px;
+  }
+
+  .setup-groups {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .setup-group {
+    flex: 1;
+  }
+
+  .setup-choice {
+    min-height: 48px;
+    padding: 2px 12px;
   }
 
   .columns {
@@ -667,12 +782,11 @@ button:focus-visible {
   .col {
     display: grid;
     grid-template-columns: clamp(48px, 7vw, 72px) minmax(0, 1fr) clamp(48px, 7vw, 72px);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
       'name  name  name'
       'meta  meta  meta'
-      'minus figs  plus'
-      'stage stage stage';
+      'minus figs  plus';
     gap: 4px 6px;
   }
 
@@ -682,12 +796,11 @@ button:focus-visible {
     padding: 3px 4px;
   }
 
-  /* « Hors scène » à gauche, pastilles de Saison à droite, sur la même ligne */
-  .col-status {
+  /* Effectif à gauche, pastilles de Saison à droite, sur la même ligne */
+  .col-size {
     grid-area: meta;
     justify-self: start;
     align-self: center;
-    min-height: 0;
   }
 
   .col-seasons {
@@ -696,12 +809,6 @@ button:focus-visible {
     align-self: center;
     min-height: 22px;
     align-items: center;
-  }
-
-  .col.is-off .col-status {
-    margin: 0;
-    padding: 2px 8px;
-    font-size: 0.75rem;
   }
 
   .btn-score {
@@ -724,10 +831,6 @@ button:focus-visible {
   }
 
   .col-score {
-    font-size: clamp(2.4rem, min(19vh, 9.5vw), 5.5rem);
-  }
-
-  .cols-2 .col-score {
     font-size: clamp(2.6rem, min(19vh, 14vw), 5.5rem);
   }
 
@@ -736,12 +839,6 @@ button:focus-visible {
     font-size: 0.85rem;
     line-height: 1.2;
     white-space: nowrap;
-  }
-
-  .btn-stage {
-    grid-area: stage;
-    min-height: 48px;
-    font-size: 0.85rem;
   }
 
   .actions {
