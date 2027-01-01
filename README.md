@@ -8,7 +8,7 @@ Un seul marqueur tient le téléphone, en portrait. Interface en français, sans
 - Saisie par **swipe vertical** (vers le haut : ajouter, vers le bas : retirer) ou par les boutons **+** / **−**.
 - **Clôture** affichée en permanence : dates qui manquent à la troupe la plus proche de la victoire.
 - Saisons, Saison décisive à 1-1, victoire à 2 Saisons.
-- Extension **Événements**, facultative : une carte révélée à chaque Tour de Régisseur.
+- **Événements** : une carte révélée à chaque Tour de Régisseur. On peut aussi jouer sans.
 - « Annuler » sur tout l'historique de la partie ; sauvegarde automatique ; utilisable hors ligne.
 
 | Joueurs | Troupes | Cible | Saison décisive |
@@ -18,7 +18,7 @@ Un seul marqueur tient le téléphone, en portrait. Interface en français, sans
 | 6 | 3 contre 3 | 21 | 31 |
 | 7 | 4 contre 3 | 25 pour la troupe de 4, 21 pour l'autre | 37 et 31 |
 
-### Extension Événements
+### Événements
 
 - **Soirée animée** : 30 événements et 15 cartes neutres. **Soirée tranquille** : 15 événements tirés
   au hasard et 15 cartes neutres.
@@ -27,7 +27,7 @@ Un seul marqueur tient le téléphone, en portrait. Interface en français, sans
 - « Tomates bien mûres », « Soirée télévisée » et « Soirée mime » ajoutent un bouton par troupe pour
   appliquer la perte ou le bonus. Un score ne descend pas sous 0 et un bonus peut faire gagner la Saison.
 - « Annuler » remet la carte sur la pioche : le même événement ressortira.
-- Les textes sont dans `src/game/events.ts`, avec les numéros du document de l'extension.
+- Les textes sont dans `src/game/events.ts`, avec les numéros du document des événements.
 
 ## Prérequis
 
