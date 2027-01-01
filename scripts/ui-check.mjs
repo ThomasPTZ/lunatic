@@ -174,6 +174,7 @@ const layoutChecks = LAYOUT_VIEWPORTS.map((vp) => async () => {
     await page.evaluate(() => localStorage.clear());
     await page.goto(URL);
     await page.getByRole('button', { name: new RegExp(`^Nouvelle partie à ${p} joueurs`) }).click();
+    check(`${tag} réglages ${p} joueurs : Soirée animée présélectionnée`, await page.getByRole('radio', { name: /^Soirée animée/ }).isChecked());
     const start = await page.getByRole('button', { name: 'Commencer' }).boundingBox();
     check(`${tag} réglages ${p} joueurs : « Commencer » visible sans défilement`, start.y + start.height <= vp.height, `bas à ${Math.round(start.y + start.height)}`);
     if (p >= 6) await page.screenshot({ path: `${OUT}/${tag}-reglages-${p}j.png` });

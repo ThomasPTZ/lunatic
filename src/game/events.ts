@@ -1,4 +1,4 @@
-// Extension « Événements » : textes des 45 cartes et gestion de la pioche.
+// Événements : textes des 45 cartes et gestion de la pioche.
 // Fonctions pures : le hasard vient d'une graine conservée dans l'état.
 
 export type EventCategory = 'panache' | 'coulisses' | 'negociation' | 'neutre';
@@ -6,7 +6,7 @@ export type EventCategory = 'panache' | 'coulisses' | 'negociation' | 'neutre';
 export type EventsMode = 'animee' | 'tranquille';
 
 export interface EventCard {
-  /** Numéro de la carte dans le document de l'extension. */
+  /** Numéro de la carte dans le document des événements. */
   id: number;
   category: EventCategory;
   title: string;

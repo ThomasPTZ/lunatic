@@ -21,7 +21,7 @@ export interface GameState {
   pendingSeason: Camp | null;
   /** Troupe victorieuse de la partie (2 Saisons). */
   winner: Camp | null;
-  /** Extension Événements ; null si la partie se joue sans. */
+  /** Pioche d'événements ; null si la partie se joue sans. */
   events: EventsState | null;
 }
 

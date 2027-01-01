@@ -73,7 +73,7 @@ describe('pioche', () => {
     expect(g.state.events).toEqual(events);
   });
 
-  it('sans l’extension, un nouveau Tour ne fait rien', () => {
+  it('sans événements, un nouveau Tour ne fait rien', () => {
     const g = gameWith(4);
     expect(run(g, { type: 'drawEvent' })).toBe(g);
   });

@@ -34,7 +34,7 @@ let menuOpen = false;
 let eventOpen = false;
 /** Nombre de joueurs choisi, pendant le réglage d'une nouvelle partie. */
 let setupPlayers: Players | null = null;
-let setupOptions: GameOptions = { ...DEFAULT_OPTIONS };
+let setupOptions: GameOptions = { ...DEFAULT_OPTIONS, events: 'animee' };
 let updateAvailable = false;
 let applyUpdate: (() => void) | null = null;
 
@@ -137,12 +137,12 @@ function renderSetup(players: Players): HTMLElement {
   }
   groups.push(
     choices<EventsMode | null>(
-      'Extension Événements',
+      'Événements',
       'events',
       [
-        { value: null, label: 'Sans événement', detail: 'Le jeu de base' },
-        { value: 'tranquille', label: 'Soirée tranquille', detail: `${ACTIVE_COUNT.tranquille} événements et ${NEUTRAL_IDS.length} cartes neutres` },
         { value: 'animee', label: 'Soirée animée', detail: `${ACTIVE_COUNT.animee} événements et ${NEUTRAL_IDS.length} cartes neutres` },
+        { value: 'tranquille', label: 'Soirée tranquille', detail: `${ACTIVE_COUNT.tranquille} événements et ${NEUTRAL_IDS.length} cartes neutres` },
+        { value: null, label: 'Sans événement', detail: 'Pratique pour une première partie' },
       ],
       setupOptions.events,
       (events) => (setupOptions = { ...setupOptions, events }),
