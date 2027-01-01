@@ -15,7 +15,7 @@ describe('sauvegarde', () => {
     const game = run(gameWith(5, { rouges: 26 }, {}, { events: 'animee' }), { type: 'drawEvent' }, { type: 'adjust', camp: 'rouges', delta: 1 });
     expect(game.state.pendingSeason).toBe('rouges');
     const store = memoryStorage();
-    const saved: Saved = { version: 2, screen: 'game', game };
+    const saved: Saved = { version: 3, screen: 'game', game };
     expect(save(saved, store)).toBe(true);
     expect(loadSaved(store)).toEqual(saved);
   });
@@ -31,7 +31,7 @@ describe('sauvegarde', () => {
     const bad = (mut: (s: any) => void) => {
       const game: any = structuredClone(gameWith(4));
       mut(game.state);
-      return parseSaved(JSON.stringify({ version: 2, screen: 'game', game }));
+      return parseSaved(JSON.stringify({ version: 3, screen: 'game', game }));
     };
     expect(bad((s) => (s.scores.rouges = 22))).toBeNull();
     expect(bad((s) => (s.scores.rouges = -1))).toBeNull();
@@ -46,7 +46,7 @@ describe('sauvegarde', () => {
     const bad = (mut: (e: any) => void) => {
       const game: any = structuredClone(run(gameWith(5, {}, {}, { events: 'tranquille' }), { type: 'drawEvent' }));
       mut(game.state.events);
-      return parseSaved(JSON.stringify({ version: 2, screen: 'game', game }));
+      return parseSaved(JSON.stringify({ version: 3, screen: 'game', game }));
     };
     expect(bad(() => {})).not.toBeNull();
     expect(bad((e) => e.draw.pop())).toBeNull(); // carte manquante
@@ -72,7 +72,7 @@ describe('sauvegarde', () => {
 
     it.each([4, 6])('une partie à %i joueurs est reprise, avec son historique', (p) => {
       const loaded = parseSaved(v1(p))!;
-      expect(loaded.version).toBe(2);
+      expect(loaded.version).toBe(3);
       expect(loaded.game.state).toEqual({
         players: p,
         large: null,
@@ -95,10 +95,31 @@ describe('sauvegarde', () => {
     });
   });
 
+  it('sauvegarde de la version 2 : scores conservés, pioche neuve, Annuler utilisable', () => {
+    const old = (current: number | null) => ({
+      mode: 'tranquille',
+      draw: Array.from({ length: 37 }, (_, i) => i + 1).filter((i) => i !== current && (i <= 12 || i >= 26)),
+      discard: [],
+      current,
+      seed: 7,
+    });
+    const game = gameWith(5, { rouges: 12, bleus: 5 }, { bleus: 1 });
+    const state = { ...game.state, events: old(12) };
+    const before = { ...state, scores: { rouges: 8, bleus: 5 }, events: old(null) };
+    const loaded = parseSaved(JSON.stringify({ version: 2, screen: 'game', game: { state, history: [before] } }))!;
+    expect(loaded.version).toBe(3);
+    expect(loaded.game.state).toMatchObject({ large: 'rouges', scores: { rouges: 12, bleus: 5 }, seasons: { rouges: 0, bleus: 1 } });
+    expect(loaded.game.state.events).toMatchObject({ mode: 'tranquille', current: null });
+    expect(loaded.game.state.events!.draw).toHaveLength(30);
+    const undone = run(loaded.game, { type: 'undo' });
+    expect(undone.state.scores.rouges).toBe(8);
+    expect(undone.state.events).toEqual(loaded.game.state.events);
+  });
+
   it('un historique invalide est vidé sans perdre la partie', () => {
     const game: any = run(gameWith(4), { type: 'adjust', camp: 'rouges', delta: 2 });
     game.history.push({ n: 'importe quoi' });
-    const loaded = parseSaved(JSON.stringify({ version: 2, screen: 'game', game }));
+    const loaded = parseSaved(JSON.stringify({ version: 3, screen: 'game', game }));
     expect(loaded?.game.state.scores.rouges).toBe(2);
     expect(loaded?.game.history).toEqual([]);
   });
@@ -113,7 +134,7 @@ describe('sauvegarde', () => {
       },
     };
     expect(loadSaved(throwing)).toBeNull();
-    expect(save({ version: 2, screen: 'game', game: gameWith(4) }, throwing)).toBe(false);
+    expect(save({ version: 3, screen: 'game', game: gameWith(4) }, throwing)).toBe(false);
     expect(STORAGE_KEY).toBe('lunatic.compteur');
   });
 });

@@ -20,12 +20,12 @@ Un seul marqueur tient le téléphone, en portrait. Interface en français, sans
 
 ### Extension Événements
 
-- **Soirée animée** : 25 événements et 12 cartes neutres. **Soirée tranquille** : 12 événements tirés
-  au hasard et 12 cartes neutres.
+- **Soirée animée** : 30 événements et 15 cartes neutres. **Soirée tranquille** : 15 événements tirés
+  au hasard et 15 cartes neutres.
 - « Nouveau Tour » révèle la carte suivante. Elle reste affichée pendant tout le Tour ; un appui
   l'agrandit. Quand la pioche est vide, la défausse est remélangée.
 - « Tomates bien mûres », « Soirée télévisée » et « Soirée mime » ajoutent un bouton par troupe pour
-  appliquer la perte ou le bonus. Un score ne descend pas sous 0 et un bonus s'arrête à 1 date du but.
+  appliquer la perte ou le bonus. Un score ne descend pas sous 0 et un bonus peut faire gagner la Saison.
 - « Annuler » remet la carte sur la pioche : le même événement ressortira.
 - Les textes sont dans `src/game/events.ts`, avec les numéros du document de l'extension.
 
@@ -194,7 +194,8 @@ Le delta est mesuré depuis le point de départ et n'est appliqué qu'au relâch
 
 - Les filets dorés sont décoratifs et ne désignent aucune troupe.
 - Sauvegardes de l'ancienne version : une partie à 4 ou 6 joueurs est reprise ; une partie à 5 ou
-  7 joueurs, jouée avec Narcisse, ne l'est pas.
+  7 joueurs, jouée avec Narcisse, ne l'est pas. Une partie avec les 37 premières cartes Événement garde
+  ses scores et reçoit une pioche neuve.
 - `npm audit` signale 4 vulnérabilités modérées dans `glob`/`minimatch`, utilisés par
   `workbox-build` **au moment du build uniquement** (rien n'est livré dans le site). La correction
   proposée rétrograde `vite-plugin-pwa` (changement cassant) : non appliquée.

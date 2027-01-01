@@ -49,7 +49,7 @@ async function startGame(page, players, { events = 'Sans événement', large = '
 /** Sauvegarde fabriquée : partie en cours avec scores, Saisons et carte du Tour imposés. */
 async function loadState(page, { players = 4, scores = {}, seasons = {}, event = null }) {
   const saved = {
-    version: 2,
+    version: 3,
     screen: 'game',
     game: {
       state: {
@@ -61,7 +61,7 @@ async function loadState(page, { players = 4, scores = {}, seasons = {}, event =
         winner: null,
         events: event && {
           mode: 'animee',
-          draw: Array.from({ length: 37 }, (_, i) => i + 1).filter((id) => id !== event),
+          draw: Array.from({ length: 45 }, (_, i) => i + 1).filter((id) => id !== event),
           discard: [],
           current: event,
           seed: 1,
@@ -182,7 +182,7 @@ const layoutChecks = LAYOUT_VIEWPORTS.map((vp) => async () => {
     await page.screenshot({ path: `${OUT}/${tag}-${p}j.png` });
   }
   // Pire cas : Saison décisive, événement avec boutons, puis carte au texte le plus long
-  await loadState(page, { players: 5, scores: { rouges: 28, bleus: 18 }, seasons: { rouges: 1, bleus: 1 }, event: 25 });
+  await loadState(page, { players: 5, scores: { rouges: 28, bleus: 18 }, seasons: { rouges: 1, bleus: 1 }, event: 28 });
   await checkLayout(page, `${tag} Saison décisive et Soirée mime`);
   await page.screenshot({ path: `${OUT}/${tag}-5j-decisive-evenement.png` });
   await loadState(page, { players: 5, scores: { rouges: 28, bleus: 18 }, seasons: { rouges: 1, bleus: 1 }, event: 9 });
@@ -299,11 +299,12 @@ const eventsChecks = async () => {
   await page.keyboard.press('Escape');
   check('Échap ferme la carte', (await page.locator('.modal').count()) === 0);
 
-  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 24 });
+  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 27 });
   await page.getByRole('button', { name: /Rouges \+2/ }).click();
-  check('Soirée télévisée : bonus arrêté à 1 date du but', (await score(page, 'rouges')) === 20 && (await page.locator('.modal').count()) === 0);
-  check('Soirée télévisée : bonus désactivé à 1 date du but', await page.getByRole('button', { name: /Rouges \+2/ }).isDisabled());
-  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 23 });
+  check('Soirée télévisée : le bonus ouvre la confirmation de Saison', await page.getByText('Saison remportée par les Rouges ?').isVisible());
+  await page.getByRole('button', { name: 'Confirmer' }).click();
+  check('Soirée télévisée : Saison gagnée, scores à 0', (await page.locator('.col.camp-rouges .pip.is-won').count()) === 1 && (await score(page, 'rouges')) === 0);
+  await loadState(page, { scores: { rouges: 19, bleus: 1 }, event: 26 });
   await page.getByRole('button', { name: /Bleus −2/ }).click();
   check('Tomates : perte arrêtée à 0', (await score(page, 'bleus')) === 0);
   // Zoom : double appui rapide sur « + »
