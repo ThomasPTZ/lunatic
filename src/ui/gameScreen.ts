@@ -11,7 +11,7 @@ import {
   type Camp,
 } from '../game/rules';
 import { NEUTRAL_EFFECT, eventCard } from '../game/events';
-import { canUndo, isLocked, scoreAfterEvent, type Action, type Game } from '../game/reducer';
+import { canUndo, isLocked, type Action, type Game } from '../game/reducer';
 import { h, setText } from './dom';
 import { attachSwipe } from './swipe';
 
@@ -164,7 +164,7 @@ export function createGameScreen(initial: Game, cb: GameScreenCallbacks): GameSc
       setText(b.children[0], adjust.who);
       setText(b.children[1], `${name} ${signed(adjust.delta)}`);
       b.setAttribute('aria-label', `${adjust.who} : ${name} ${signed(adjust.delta)}`);
-      b.disabled = isLocked(s) || scoreAfterEvent(s, camp) === s.scores[camp];
+      b.disabled = isLocked(s) || (adjust.delta < 0 && s.scores[camp] === 0);
     }
   }
 

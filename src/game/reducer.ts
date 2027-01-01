@@ -46,16 +46,10 @@ export function isLocked(state: GameState): boolean {
   return state.pendingSeason !== null || state.winner !== null;
 }
 
-/**
- * Score d'une troupe après le bonus ou la perte de l'événement en cours.
- * Jamais sous 0 ; un bonus s'arrête à 1 date du but et ne fait donc pas gagner la Saison.
- */
-export function scoreAfterEvent(state: GameState, camp: Camp): number {
-  const before = state.scores[camp];
+/** Représentations offertes (> 0) ou perdues (< 0) par l'événement du Tour ; 0 s'il n'y en a pas. */
+export function eventDelta(state: GameState): number {
   const current = state.events?.current ?? null;
-  const delta = current === null ? 0 : (eventCard(current).adjust?.delta ?? 0);
-  if (delta > 0) return Math.max(before, Math.min(targetOf(state, camp) - 1, before + delta));
-  return Math.max(0, before + delta);
+  return current === null ? 0 : (eventCard(current).adjust?.delta ?? 0);
 }
 
 /** Applique une action « de jeu ». Renvoie le même objet si l'action ne change rien. */
@@ -78,13 +72,9 @@ export function applyAction(state: GameState, action: Action): GameState {
       if (isLocked(state) || state.events === null) return state;
       return { ...state, events: drawEvent(state.events) };
     }
-    case 'eventAdjust': {
-      const { camp } = action;
-      if (isLocked(state)) return state;
-      const after = scoreAfterEvent(state, camp);
-      if (after === state.scores[camp]) return state;
-      return { ...state, scores: { ...state.scores, [camp]: after } };
-    }
+    case 'eventAdjust':
+      // Comme un ajout ou un retrait normal : un bonus peut faire gagner la Saison.
+      return applyAction(state, { type: 'adjust', camp: action.camp, delta: eventDelta(state) });
     case 'confirmSeason': {
       const camp = state.pendingSeason;
       if (camp === null || state.winner !== null) return state;

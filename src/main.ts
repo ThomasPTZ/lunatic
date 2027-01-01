@@ -15,7 +15,7 @@ import {
   isUneven,
   type Players,
 } from './game/rules';
-import { ACTIVE_COUNT, CATEGORY_NAMES, NEUTRAL_EFFECT, eventCard, type EventsMode } from './game/events';
+import { ACTIVE_COUNT, CATEGORY_NAMES, NEUTRAL_EFFECT, NEUTRAL_IDS, eventCard, type EventsMode } from './game/events';
 import { DEFAULT_OPTIONS, dispatch, newGame, type Action, type Game, type GameOptions } from './game/reducer';
 import { STORAGE_VERSION, loadSaved, save, type Screen } from './game/storage';
 import { h } from './ui/dom';
@@ -141,8 +141,8 @@ function renderSetup(players: Players): HTMLElement {
       'events',
       [
         { value: null, label: 'Sans événement', detail: 'Le jeu de base' },
-        { value: 'tranquille', label: 'Soirée tranquille', detail: `${ACTIVE_COUNT.tranquille} événements et 12 cartes neutres` },
-        { value: 'animee', label: 'Soirée animée', detail: `${ACTIVE_COUNT.animee} événements et 12 cartes neutres` },
+        { value: 'tranquille', label: 'Soirée tranquille', detail: `${ACTIVE_COUNT.tranquille} événements et ${NEUTRAL_IDS.length} cartes neutres` },
+        { value: 'animee', label: 'Soirée animée', detail: `${ACTIVE_COUNT.animee} événements et ${NEUTRAL_IDS.length} cartes neutres` },
       ],
       setupOptions.events,
       (events) => (setupOptions = { ...setupOptions, events }),
@@ -250,9 +250,6 @@ function eventDialog(id: number): HTMLElement {
     h('p', { class: 'modal-title' }, card.title),
     h('p', { class: 'event-quote' }, card.quote),
     h('p', { class: 'event-full' }, card.effect ?? NEUTRAL_EFFECT),
-    ...(card.adjust && card.adjust.delta > 0
-      ? [h('p', { class: 'modal-text' }, 'Ajoutez d’abord les dates remportées, puis le bonus : il ne fait jamais gagner une Saison.')]
-      : []),
     h('div', { class: 'modal-buttons' }, button('Compris', 'is-primary', closeEvent)),
   );
 }
